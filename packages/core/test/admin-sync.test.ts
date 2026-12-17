@@ -1,0 +1,429 @@
+// SPEC.md "Acceptance tests" › Admin and sync.
+import { describe, expect, it } from "vitest";
+import {
+  ADMIN,
+  AUTO,
+  cancelledVersions,
+  createReplica,
+  eventsSince,
+  isExpired,
+  listPopups,
+  phase,
+  questionLeftMs,
+  receive,
+  remainingMs,
+  replay,
+  restoreAuthority,
+  ROUND_TTL_MS,
+  safeLeftMs,
+  tick,
+  usedMs,
+} from "../src/index.ts";
+import type { Command, RoundState } from "../src/index.ts";
+import {
+  copy,
+  createRound,
+  deviceOf,
+  lastEvent,
+  ok,
+  QUESTION_MS,
+  rejected,
+  S,
+  SETUP_AT,
+  SPEECH_MS,
+  speechOf,
+  T0,
+  testConfig,
+  tokenOf,
+} from "./helpers.ts";
+import type { Round } from "./helpers.ts";
+
+/** Everything a device shows at `now`. */
+function view(state: RoundState, now: number) {
+  return {
+    phase: phase(state, now),
+    remaining: remainingMs(state, now),
+    question: questionLeftMs(state, now),
+    safe: safeLeftMs(state, now),
+    popups: listPopups(state, now),
+  };
+}
+
+/** A round with every kind of event: POI actions, pause, automatic events, an undo, claims and a settings change. */
+function playBusyRound(): Round {
+  const round = createRound();
+  ok(round.start("prop-1st", T0));
+  ok(round.request("opp-1", T0 + 60_000));
+  ok(round.request("opp-2", T0 + 61_000));
+  ok(round.request("opp-3", T0 + 62_000));
+  ok(round.later("opp-3", T0 + 63_000));
+  ok(round.withdraw("opp-2", T0 + 64_000));
+  ok(round.accept("opp-1", T0 + 65_000));
+  ok(round.pause(T0 + 70_000));
+  ok(round.resume(T0 + 90_000)); // question time ends at T0 + 100_000
+  round.tick(T0 + 100_000);
+  ok(round.decline("opp-3", T0 + 101_000));
+  ok(round.request("opp-2", T0 + 200_000));
+  ok(round.undo(T0 + 201_000)); // cancels opp-2's request
+  ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, T0 + 202_000));
+  ok(round.claim("opp-3", T0 + 203_000, "device-opp-3-new", "token-opp-3-new"));
+  ok(round.request("opp-3", T0 + 204_000)); // still pending when closing protected time starts
+  round.tick(T0 + 600_000); // popups cleared at 0:30 left, then the speech ends at 0:00
+  ok(round.start("opp-1st", T0 + 610_000));
+  ok(round.admin({ type: "UPDATE_CONFIG", config: testConfig({ prop: { name: "Gov", speakers: ["Sarah", "Nadia", "Omar"] } }) }, T0 + 615_000));
+  ok(round.done(T0 + 620_000));
+  return round;
+}
+
+describe("Admin and sync", () => {
+  it("Undo after a mis-tapped Accept restores the popup, the clock and safe time exactly.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000));
+    ok(round.request("opp-2", T0 + 61_000));
+    ok(round.decline("opp-2", T0 + 73_000)); // safe time from T0 + 73_000
+    const logBeforeAccept = [...round.log];
+    const speechBeforeAccept = copy(speechOf(round.state));
+
+    ok(round.accept("opp-1", T0 + 75_000)); // the mis-tap: question time until T0 + 90_000
+    ok(round.undo(T0 + 100_000));
+
+    // "As if it was never tapped": the same log without the Accept.
+    const neverTapped = replay(logBeforeAccept);
+    expect(round.state.speech).toEqual(neverTapped.speech);
+    expect(round.state.speech).toEqual(speechBeforeAccept);
+    expect(view(round.state, T0 + 100_000)).toEqual(view(neverTapped, T0 + 100_000));
+
+    const speech = speechOf(round.state);
+    expect(speech.popups).toEqual({ "opp-1": { status: "pending", requestedAt: T0 + 60_000 } });
+    expect(speech.question).toBeNull();
+    expect(speech.safe).toEqual({ remainingMs: S, since: T0 + 73_000 });
+    // The speaking clock ran the whole time, question time included.
+    expect(usedMs(speech, T0 + 100_000)).toBe(100_000);
+    expect(remainingMs(round.state, T0 + 100_000)).toBe(SPEECH_MS - 100_000);
+    expect(safeLeftMs(round.state, T0 + 100_000)).toBe(Math.max(0, S - 27_000));
+  });
+
+  it("Undo is appended as an event: the log only grows and version numbers only go up.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000));
+    ok(round.decline("opp-1", T0 + 61_000));
+    const before = copy(round.log);
+
+    const undo = lastEvent(ok(round.undo(T0 + 62_000)));
+    expect(undo).toMatchObject({ type: "UNDO", version: before.length + 1, at: T0 + 62_000, by: ADMIN });
+    expect(round.log).toHaveLength(before.length + 1);
+    expect(round.log.slice(0, before.length)).toEqual(before);
+
+    ok(round.undo(T0 + 63_000));
+    expect(round.log).toHaveLength(before.length + 2);
+    expect(round.log.slice(0, before.length)).toEqual(before);
+    expect(round.log.map((e) => e.version)).toEqual(round.log.map((_, i) => i + 1));
+    expect(round.state.version).toBe(round.log.length);
+  });
+
+  it("Two undos in a row cancel the last two actions.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000));
+    const afterFirst = copy(speechOf(round.state));
+    const second = lastEvent(ok(round.request("opp-2", T0 + 61_000)));
+    const afterSecond = copy(speechOf(round.state));
+    const third = lastEvent(ok(round.decline("opp-2", T0 + 62_000)));
+
+    ok(round.undo(T0 + 63_000));
+    expect(round.state.speech).toEqual(afterSecond);
+    ok(round.undo(T0 + 64_000));
+    expect(round.state.speech).toEqual(afterFirst);
+    expect(speechOf(round.state).popups).toEqual({ "opp-1": { status: "pending", requestedAt: T0 + 60_000 } });
+    expect([...cancelledVersions(round.log)].sort((a, b) => a - b)).toEqual([second.version, third.version]);
+  });
+
+  describe("Undo also cancels the automatic events that came after the undone action; they are emitted again if still due.", () => {
+    it("still due: emitted again with its computed due time", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.request("opp-2", T0 + 61_000));
+      const later = lastEvent(ok(round.later("opp-2", T0 + 440_000)));
+      const closingAt = T0 + SPEECH_MS - 30_000;
+      const cleared = lastEvent(round.tick(closingAt));
+      expect(cleared).toMatchObject({ type: "POPUPS_CLEARED", at: closingAt, by: AUTO });
+
+      const { events } = ok(round.undo(T0 + 455_000));
+      expect(events).toEqual([
+        expect.objectContaining({ type: "UNDO", at: T0 + 455_000, by: ADMIN }),
+        expect.objectContaining({ type: "POPUPS_CLEARED", at: closingAt, by: AUTO }),
+      ]);
+      expect([...cancelledVersions(round.log)].sort((a, b) => a - b)).toEqual([later.version, cleared.version]);
+      expect(speechOf(round.state).popups).toEqual({});
+      expect(phase(round.state, T0 + 455_000)).toEqual({ phase: "closingProtected", safe: false, paused: false });
+    });
+
+    it("no longer due: not emitted again", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      const accepted = lastEvent(ok(round.accept("opp-1", T0 + 65_000)));
+      const ended = lastEvent(round.tick(T0 + 65_000 + QUESTION_MS));
+      expect(ended).toMatchObject({ type: "QUESTION_ENDED", at: T0 + 65_000 + QUESTION_MS, by: AUTO });
+
+      const { events } = ok(round.undo(T0 + 85_000));
+      expect(events).toEqual([expect.objectContaining({ type: "UNDO" })]);
+      expect([...cancelledVersions(round.log)].sort((a, b) => a - b)).toEqual([accepted.version, ended.version]);
+      const speech = speechOf(round.state);
+      expect(speech.question).toBeNull();
+      expect(speech.popups).toEqual({ "opp-1": { status: "pending", requestedAt: T0 + 60_000 } });
+      expect(remainingMs(round.state, T0 + 85_000)).toBe(SPEECH_MS - 85_000);
+    });
+  });
+
+  it("Undo with no action left to cancel is rejected with `NOTHING_TO_UNDO`.", () => {
+    const round = createRound(); // only ROUND_CREATED and the name claims so far
+    rejected(round.undo(SETUP_AT + 30_000), "NOTHING_TO_UNDO");
+
+    ok(round.start("prop-1st", T0));
+    ok(round.undo(T0 + 1_000));
+    expect(round.state.speech).toBeNull();
+    const logLength = round.log.length;
+    rejected(round.undo(T0 + 2_000), "NOTHING_TO_UNDO");
+    expect(round.log).toHaveLength(logLength);
+  });
+
+  it("Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    const requested = lastEvent(ok(round.request("opp-1", T0 + 60_000)));
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, T0 + 61_000));
+    ok(round.claim("opp-3", T0 + 62_000, "device-opp-3-new", "token-opp-3-new"));
+    const renamed = testConfig({ prop: { name: "Gov", speakers: ["Sarah", "Nadia", "Omar"] } });
+    ok(round.admin({ type: "UPDATE_CONFIG", config: renamed }, T0 + 63_000));
+
+    ok(round.undo(T0 + 64_000));
+    expect([...cancelledVersions(round.log)]).toEqual([requested.version]);
+    expect(speechOf(round.state).popups).toEqual({});
+    expect(speechOf(round.state).slotId).toBe("prop-1st");
+    expect(round.state.claims["opp-3"]).toBe("device-opp-3-new");
+    expect(round.state.config).toEqual(renamed);
+  });
+
+  it("Pause and resume do not change time left, question time left or safe time left.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000));
+    ok(round.request("opp-2", T0 + 61_000));
+    ok(round.decline("opp-2", T0 + 62_000)); // safe time from T0 + 62_000
+
+    // Paused during safe time.
+    ok(round.pause(T0 + 64_000));
+    for (const t of [T0 + 64_000, T0 + 94_000]) {
+      expect(remainingMs(round.state, t)).toBe(SPEECH_MS - 64_000);
+      expect(safeLeftMs(round.state, t)).toBe(S - 2_000);
+    }
+    ok(round.resume(T0 + 94_000));
+    expect(remainingMs(round.state, T0 + 94_000)).toBe(SPEECH_MS - 64_000);
+    expect(safeLeftMs(round.state, T0 + 94_000)).toBe(S - 2_000);
+    expect(remainingMs(round.state, T0 + 95_000)).toBe(SPEECH_MS - 65_000);
+    expect(safeLeftMs(round.state, T0 + 95_000)).toBe(S - 3_000);
+
+    // Paused during question time.
+    ok(round.accept("opp-1", T0 + 95_000)); // question time until T0 + 110_000
+    ok(round.pause(T0 + 100_000));
+    for (const t of [T0 + 100_000, T0 + 130_000]) {
+      expect(remainingMs(round.state, t)).toBe(SPEECH_MS - 65_000);
+      expect(questionLeftMs(round.state, t)).toBe(QUESTION_MS - 5_000);
+    }
+    ok(round.resume(T0 + 130_000));
+    expect(questionLeftMs(round.state, T0 + 130_000)).toBe(QUESTION_MS - 5_000);
+    expect(remainingMs(round.state, T0 + 130_000)).toBe(SPEECH_MS - 65_000);
+    const { events } = round.tick(T0 + 140_000);
+    expect(events).toEqual([expect.objectContaining({ type: "QUESTION_ENDED", at: T0 + 140_000, by: AUTO })]);
+  });
+
+  describe("A timing or POI change during a speech changes nothing in that speech; the next speech uses it.", () => {
+    it("timing change", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      const settings = copy(speechOf(round.state).settings);
+      ok(round.admin({ type: "UPDATE_CONFIG", config: testConfig({ speechMs: 300_000, openingProtectedMs: 90_000 }) }, T0 + 10_000));
+
+      expect(speechOf(round.state).settings).toEqual(settings);
+      ok(round.request("opp-1", T0 + 60_000)); // the old 60 s of opening protected time
+      expect(remainingMs(round.state, T0 + 100_000)).toBe(SPEECH_MS - 100_000);
+      ok(round.done(T0 + 100_000));
+
+      const next = T0 + 110_000;
+      ok(round.start("opp-1st", next));
+      expect(speechOf(round.state).settings).toMatchObject({ limitMs: 300_000, openingProtectedMs: 90_000 });
+      expect(remainingMs(round.state, next)).toBe(300_000);
+      rejected(round.request("prop-1", next + 60_000), "PROTECTED_TIME");
+      ok(round.request("prop-1", next + 90_000));
+    });
+
+    it("POI change", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      const config = testConfig();
+      const noPois = {
+        ...config,
+        speeches: config.speeches.map((s) => (s.id === "prop-1st" || s.id === "opp-1st" ? { ...s, poiAllowed: false } : s)),
+      };
+      ok(round.admin({ type: "UPDATE_CONFIG", config: noPois }, T0 + 10_000));
+
+      expect(speechOf(round.state).settings.poiAllowed).toBe(true);
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.done(T0 + 100_000));
+
+      ok(round.start("opp-1st", T0 + 110_000));
+      expect(speechOf(round.state).settings.poiAllowed).toBe(false);
+      expect(phase(round.state, T0 + 110_000).phase).toBe("noPois");
+      rejected(round.request("prop-1", T0 + 200_000), "POI_NOT_ALLOWED");
+    });
+  });
+
+  it("A name change shows at once, even during a speech.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    const renamed = testConfig({ prop: { name: "Gov", speakers: ["Sarah", "Nadia", "Omar"] } });
+    ok(round.admin({ type: "UPDATE_CONFIG", config: renamed }, T0 + 10_000));
+
+    expect(round.state.config?.teams.prop.name).toBe("Gov");
+    expect(round.state.config?.teams.prop.speakers[0]).toEqual({ id: "prop-1", name: "Sarah" });
+    expect(speechOf(round.state).slotId).toBe("prop-1st"); // the speech keeps running
+  });
+
+  it("An admin-only command from a debater is rejected with `NOT_ADMIN`.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    const config = testConfig();
+    const adminOnly: Command[] = [
+      { type: "CREATE_ROUND", config },
+      { type: "UPDATE_CONFIG", config },
+      { type: "RELEASE_CLAIM", speakerId: "opp-1" },
+      { type: "PAUSE" },
+      { type: "RESUME" },
+      { type: "UNDO" },
+      { type: "CLOSE_ROUND" },
+    ];
+    const logLength = round.log.length;
+    for (const command of adminOnly) {
+      expect(round.debater("prop-1", command, T0 + 10_000).rejection, command.type).toBe("NOT_ADMIN");
+    }
+    expect(round.log).toHaveLength(logLength);
+  });
+
+  it("A debater command with a missing or wrong claim token is rejected with `BAD_TOKEN`.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    const request: Command = { type: "REQUEST_POI", askerId: "opp-1" };
+
+    rejected(round.debater("opp-1", request, T0 + 60_000, ""), "BAD_TOKEN"); // missing
+    rejected(round.debater("opp-1", request, T0 + 60_000, "not-the-token"), "BAD_TOKEN");
+    rejected(round.debater("opp-1", request, T0 + 60_000, tokenOf("opp-2")), "BAD_TOKEN"); // another debater's
+    rejected(round.debater("prop-1", { type: "END_SPEECH", slotId: "prop-1st" }, T0 + 60_000, "not-the-token"), "BAD_TOKEN");
+    // Releasing a claim invalidates its token.
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, T0 + 60_000));
+    rejected(round.debater("opp-3", { type: "REQUEST_POI", askerId: "opp-3" }, T0 + 60_000, tokenOf("opp-3")), "BAD_TOKEN");
+    expect(listPopups(round.state, T0 + 60_000)).toEqual([]);
+
+    ok(round.debater("opp-1", request, T0 + 60_000, tokenOf("opp-1")));
+  });
+
+  describe("An automatic event emitted late carries its computed due time as `at`, even when that is earlier than the previous event’s: a Done tapped with 10 s left and undone 15 s later ends the speech again at exactly 0:00, 5 s before the undo.", () => {
+    it("Done undone after 0:00", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + SPEECH_MS - 10_000)); // 10 s left
+      expect(round.state.speech).toBeNull();
+
+      const { events } = ok(round.undo(T0 + SPEECH_MS + 5_000)); // 15 s later
+      const [undo, ended] = events;
+      expect(events).toHaveLength(2);
+      expect(undo).toMatchObject({ type: "UNDO", at: T0 + SPEECH_MS + 5_000, by: ADMIN });
+      expect(ended).toMatchObject({ type: "SPEECH_ENDED", slotId: "prop-1st", at: T0 + SPEECH_MS, by: AUTO });
+      expect(ended!.version).toBe(undo!.version + 1);
+      expect(ended!.at).toBeLessThan(undo!.at);
+      expect(round.state.speech).toBeNull();
+      expect(replay(round.log)).toEqual(round.state);
+    });
+
+    it("after the admin tab reloads", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.accept("opp-1", T0 + 65_000)); // question time until T0 + 80_000
+
+      // The admin tab reloads at T0 + 200_000 from the stored log and tokens.
+      const restored = restoreAuthority(round.log, round.authority.tokens);
+      expect(restored.state).toEqual(round.state);
+      const { authority, events } = tick(restored, T0 + 200_000);
+      expect(events).toEqual([expect.objectContaining({ type: "QUESTION_ENDED", at: T0 + 80_000, by: AUTO })]);
+      expect(speechOf(authority.state).safe).toEqual({ remainingMs: S, since: T0 + 80_000 });
+
+      // The phones' tokens still work after the reload.
+      round.authority = authority;
+      ok(round.request("opp-2", T0 + 200_000));
+    });
+  });
+
+  it("A round whose last event is more than 24 h old counts as expired, so the relay and the admin app delete it.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.done(T0 + 100_000));
+    const lastAt = T0 + 100_000;
+
+    expect(isExpired(round.log, lastAt + 1_000)).toBe(false);
+    expect(isExpired(round.log, lastAt + ROUND_TTL_MS)).toBe(false);
+    expect(isExpired(round.log, lastAt + ROUND_TTL_MS + 1)).toBe(true);
+    expect(isExpired([], lastAt + 2 * ROUND_TTL_MS)).toBe(false);
+  });
+
+  it("Replaying the full log from scratch gives the same state as applying events live.", () => {
+    const round = playBusyRound();
+    expect(round.log.some((e) => e.type === "UNDO")).toBe(true);
+
+    expect(replay(round.log)).toEqual(round.state);
+    let phone = createReplica();
+    for (const event of round.log) phone = receive(phone, event);
+    expect(phone.state).toEqual(round.state);
+    expect(phone.log).toEqual(round.log);
+  });
+
+  it("A client that reconnects with an old version receives the missing events and reaches the same state.", () => {
+    const round = playBusyRound();
+    const undoIndex = round.log.findIndex((e) => e.type === "UNDO");
+    expect(undoIndex).toBeGreaterThan(1);
+    const lastSeen = undoIndex - 1; // the phone dropped just before the request that was undone
+
+    let phone = createReplica(round.log.slice(0, lastSeen));
+    const missing = eventsSince(round.log, lastSeen);
+    expect(missing.map((e) => e.version)).toEqual(round.log.slice(lastSeen).map((e) => e.version));
+    for (const event of missing) phone = receive(phone, event);
+    expect(phone.state).toEqual(round.state);
+    expect(phone.log).toEqual(round.log);
+  });
+
+  it("A name already claimed is rejected with `NAME_TAKEN` until the admin releases it.", () => {
+    const round = createRound();
+    rejected(round.claim("prop-1", SETUP_AT + 30_000, "device-new", "token-new"), "NAME_TAKEN");
+    expect(round.state.claims["prop-1"]).toBe(deviceOf("prop-1"));
+
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "prop-1" }, SETUP_AT + 31_000));
+    expect(round.state.claims["prop-1"]).toBeUndefined();
+    ok(round.claim("prop-1", SETUP_AT + 32_000, "device-new", "token-new"));
+    expect(round.state.claims["prop-1"]).toBe("device-new");
+
+    rejected(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0, tokenOf("prop-1")), "BAD_TOKEN");
+    ok(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0, "token-new"));
+  });
+
+  it("Claim tokens never enter the log or the state.", () => {
+    const round = playBusyRound();
+    const tokens = [...Object.values(round.authority.tokens), "token-opp-3-new"];
+    expect(tokens.length).toBeGreaterThan(1);
+    const published = JSON.stringify({ log: round.log, state: round.state });
+    for (const token of tokens) expect(published).not.toContain(token);
+    expect(round.state.claims["opp-3"]).toBe("device-opp-3-new");
+  });
+});
