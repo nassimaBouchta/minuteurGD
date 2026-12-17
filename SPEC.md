@@ -268,7 +268,7 @@ The round is an append-only event log, and state is a pure function of it: `stat
 - **Timestamps, not countdowns.** State stores when a clock or countdown last started and how much was used, or was left, at that moment. Time left is derived from `now`. This is how a pause freezes question time and safe time: they store their remaining duration, not an end timestamp. No device runs a ticking counter as its source of truth.
 - **Pure and deterministic.** `apply(state, event)` reads `event.at` for time and never calls `Date.now()`. Time-based transitions (end of question time, start of closing protected time, 0:00) are computed from state plus a `now` passed in. Events are applied in version order, but `at` does not always increase: an automatic event emitted late carries its computed due time (see Events).
 - **Validated commands, recorded events.** Clients send commands (“request POI”). The authority validates them against the current state and rules, then appends an event or rejects the command with a reason. Admin actions on behalf of a debater go through the same checks.
-- **Undo by appending.** `UNDO` is appended to the log like any other event. Nothing is ever removed, and version numbers only go up. Each `UNDO` cancels the latest round action that is not already cancelled (starting or ending a speech, pause, resume, or any POI action), together with the automatic events that came after that action. Name claims, claim releases, settings changes, `ROUND_CREATED`, `ROUND_CLOSED` and `UNDO` itself are never undone. The state is what replaying the log without the cancelled events gives. The authority then recomputes the automatic events and emits them again if they are still due. Several undos in a row cancel earlier and earlier actions; when nothing is left to cancel, `UNDO` is rejected with `NOTHING_TO_UNDO`.
+- **Undo by appending.** `UNDO` is appended to the log like any other event. Nothing is ever removed, and version numbers only go up. Each `UNDO` cancels the latest round action that is not already cancelled (starting or ending a speech, pause, resume, or any POI action), together with the automatic events that came after that action. Name claims, claim releases, settings changes, `ROUND_CREATED`, `ROUND_CLOSED` and `UNDO` itself are never undone. The state is what replaying the log without the cancelled events gives. The authority then recomputes the automatic events and emits them again if they are still due. Several undos in a row cancel earlier and earlier actions; when nothing is left to cancel, `UNDO` is rejected with `NOTHING_TO_UNDO`. Undo means “as if it was never tapped”: the time between the cancelled action and the undo counts as it would have without that action, so after undoing a mis-tapped Accept, the speaking clock has run the whole time, and that time, question time included, is charged to the speaker.
 
 ### State
 
@@ -443,7 +443,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
 | `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel |
-| `ROUND_FINISHED` | A round action after the round is finished. `UNDO` and closing the round are still allowed |
+| `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
 
 ## System architecture
@@ -700,6 +700,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Time used does not grow during question time.
 - [ ] At question end the clock resumes and S of safe time starts at the question’s end.
 - [ ] Question time is not charged to either team pool in interactive mode.
+- [ ] With one accepted POI, an 8:00 speech ends after exactly 8:00 of speaking time, which is 8:15 after Start in authority time: question time is never charged to the speaker.
 
 ### Clearing and ending
 
