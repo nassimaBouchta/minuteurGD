@@ -6,7 +6,11 @@ A mobile-first web app that runs the clock for a World Schools Debate round. The
 
 ## Status
 
-Milestone 1 (core package) is next. The workspace is set up. `packages/core/src/types.ts` predates the spec decisions of 2026-12-17 (pause countdowns, popup request times, language, new rejection codes), so update it first. Not written yet: the event types, reducer, derived values, command validation and the acceptance tests.
+Milestone 1 (core package) is implemented on branch `milestone-1-core` and is in review as a pull request. Every acceptance test and every state-diagram arrow has a test. Milestone 2 (single-device mode) starts once it is merged.
+
+Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, and the derived values in `derive.ts`. `timing.ts` and `automatic.ts` are internal.
+
+Agents in `.claude/agents/`: `test-writer` writes tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 
 Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done.
 
