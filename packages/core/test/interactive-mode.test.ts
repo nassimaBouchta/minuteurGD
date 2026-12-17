@@ -1,7 +1,7 @@
 // SPEC.md "Acceptance tests" › Interactive mode. Each team has a 28:00 pool.
 import { describe, expect, it } from "vitest";
 import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs } from "../src/index.ts";
-import { createRound, ok, playSpeeches, POOL_MS, rejected, speechOf, startSlot, T0 } from "./helpers.ts";
+import { createRound, ok, playSpeeches, POOL_MS, rejected, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
 import type { Round } from "./helpers.ts";
 
 /** prop-1st (prop-1) starts at T0 and runs until the whole Proposition pool is used. */
@@ -48,7 +48,8 @@ describe("Interactive mode", () => {
 
     let t = playSpeeches(round, ["opp-1st"], endAt + 10_000);
     expect(currentSlot(round.state)?.id).toBe("opp-2nd"); // prop-2nd is skipped
-    expect(round.debater("prop-2", { type: "START_SPEECH", slotId: "prop-2nd" }, t).rejection).not.toBeNull();
+    rejected(round.debater("prop-2", { type: "START_SPEECH", slotId: "prop-2nd" }, t), "INVALID_COMMAND");
+    rejected(round.admin({ type: "START_SPEECH", slotId: "prop-2nd" }, t), "INVALID_COMMAND");
 
     t = playSpeeches(round, ["opp-2nd"], t);
     expect(currentSlot(round.state)?.id).toBe("opp-3rd"); // prop-3rd is skipped
@@ -121,5 +122,32 @@ describe("Interactive mode", () => {
 
     ok(round.done(replyAt + 60_000));
     expect(round.state.poolUsedMs.opp).toBe(90_000);
+  });
+
+  it("A pool size change during a team’s speech changes nothing in that speech, so the team’s pool left stays equal to the speaker’s clock; the next speech uses the new pool.", () => {
+    const round = createRound({ timeMode: "interactive" });
+    ok(round.start("prop-1st", T0));
+    const newPool = 20 * 60_000;
+    const config = testConfig({ timeMode: "interactive" });
+    ok(round.admin({ type: "UPDATE_CONFIG", config: { ...config, teamPoolMs: { prop: newPool, opp: POOL_MS } } }, T0 + 60_000));
+
+    // The running speech keeps the 28:00 pool it started with.
+    expect(speechOf(round.state).settings.limitMs).toBe(POOL_MS);
+    const at = T0 + 120_000;
+    expect(remainingMs(round.state, at)).toBe(26 * 60_000);
+    expect(poolRemainingMs(round.state, "prop", at)).toBe(26 * 60_000);
+    expect(poolRemainingMs(round.state, "opp", at)).toBe(POOL_MS);
+
+    ok(round.done(T0 + 300_000)); // 5:00 of the pool used
+    expect(round.state.poolUsedMs.prop).toBe(300_000);
+    playSpeeches(round, ["opp-1st"], T0 + 310_000);
+
+    // The next Proposition speech draws from the new 20:00 pool.
+    const next = T0 + 330_000;
+    ok(round.start("prop-2nd", next));
+    expect(speechOf(round.state).settings).toMatchObject({ limitMs: newPool, usedBeforeMs: 300_000 });
+    expect(remainingMs(round.state, next)).toBe(newPool - 300_000);
+    expect(poolRemainingMs(round.state, "prop", next)).toBe(newPool - 300_000);
+    expect(poolRemainingMs(round.state, "prop", next + 60_000)).toBe(remainingMs(round.state, next + 60_000));
   });
 });

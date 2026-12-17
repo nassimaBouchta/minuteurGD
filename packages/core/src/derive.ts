@@ -67,14 +67,19 @@ export function remainingMs(state: RoundState, now: number): number {
   return slotAvailableMs(s.config, s.poolUsedMs, slot);
 }
 
-/** What remains of a team's pool, including the running speech's use. Null in individual mode. */
+/**
+ * What remains of a team's pool, including the running speech's use. Null in
+ * individual mode. For the team that is speaking, this is the speaker's own
+ * clock: the running speech keeps the pool size it started with, even if the
+ * admin changes the pool meanwhile.
+ */
 export function poolRemainingMs(state: RoundState, team: TeamSide, now: number): number | null {
   const s = settle(state, now);
   const config = s.config;
   if (config === null || config.timeMode !== "interactive" || config.teamPoolMs === undefined) return null;
   const slot = slotOf(s);
-  const running = s.speech !== null && slot !== null && slot.team === team ? speechUsedMs(s.speech, now) : 0;
-  return Math.max(0, config.teamPoolMs[team] - s.poolUsedMs[team] - running);
+  if (s.speech !== null && slot !== null && slot.team === team) return speechRemainingMs(s.speech, now);
+  return Math.max(0, config.teamPoolMs[team] - s.poolUsedMs[team]);
 }
 
 /** Time left on a countdown (question time or safe time), frozen while paused, never below 0. 0 for null. */
