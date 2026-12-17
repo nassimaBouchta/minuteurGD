@@ -195,7 +195,8 @@ describe("Speech state diagram", () => {
     expect(currentSlot(round.state)?.id).toBe("opp-1st");
     expect(phase(round.state, T0 + 210_000).phase).toBe("waiting");
     // An ended speech does not run again.
-    expect(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0 + 210_000).rejection).not.toBeNull();
+    rejected(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0 + 210_000), "INVALID_COMMAND");
+    rejected(round.admin({ type: "START_SPEECH", slotId: "prop-1st" }, T0 + 210_000), "INVALID_COMMAND");
     expect(round.state.speech).toBeNull();
   });
 

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ADMIN, AUTO, currentSlot, listPopups, nextAutomatic, phase, remainingMs } from "../src/index.ts";
 import type { HandleResult } from "../src/index.ts";
-import { createRound, lastEvent, ok, rejected, REPLY_MS, SPEECH_MS, speechOf, startSlot, T0 } from "./helpers.ts";
+import { createRound, lastEvent, ok, rejected, REPLY_MS, SPEECH_MS, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
 
 describe("Clearing and ending", () => {
   it("When closing protected time starts, all popups (pending and later) are cleared.", () => {
@@ -136,5 +136,65 @@ describe("Clearing and ending", () => {
     const closed = lastEvent(ok(round.admin({ type: "CLOSE_ROUND" }, t + 2_000))); // and so is closing
     expect(closed).toMatchObject({ type: "ROUND_CLOSED", by: ADMIN });
     expect(round.state.closed).toBe(true);
+  });
+
+  it("After the round is finished, name claims, claim releases and settings changes are rejected with `ROUND_FINISHED`.", () => {
+    const round = createRound();
+    const replyAt = startSlot(round, "prop-reply", T0);
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, replyAt + 1_000)); // a free name for later
+    ok(round.done(replyAt + 60_000));
+    expect(round.state.finished).toBe(true);
+    const t = replyAt + 70_000;
+    const claims = { ...round.state.claims };
+    const logLength = round.log.length;
+
+    rejected(round.claim("opp-3", t, "device-new", "token-new"), "ROUND_FINISHED");
+    rejected(round.admin({ type: "RELEASE_CLAIM", speakerId: "prop-2" }, t), "ROUND_FINISHED");
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: testConfig({ safeMs: 20_000 }) }, t), "ROUND_FINISHED");
+
+    expect(round.log).toHaveLength(logLength);
+    expect(round.state.claims).toEqual(claims);
+    expect(round.state.config).toEqual(round.config);
+  });
+
+  it("After the admin closes the round, every command is rejected with `ROUND_FINISHED`, including `UNDO`, and no automatic event is emitted.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000)); // closing protected time and 0:00 are still ahead
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, T0 + 61_000)); // a free name to claim
+    ok(round.admin({ type: "CLOSE_ROUND" }, T0 + 100_000));
+    expect(round.state.closed).toBe(true);
+    expect(phase(round.state, T0 + 100_000).phase).toBe("finished");
+    const logLength = round.log.length;
+
+    const t = T0 + 110_000;
+    const config = testConfig();
+    const commands: [string, () => HandleResult][] = [
+      ["CREATE_ROUND", () => round.admin({ type: "CREATE_ROUND", config }, t)],
+      ["UPDATE_CONFIG", () => round.admin({ type: "UPDATE_CONFIG", config }, t)],
+      ["CLAIM_NAME", () => round.claim("opp-3", t, "device-new", "token-new")],
+      ["RELEASE_CLAIM", () => round.admin({ type: "RELEASE_CLAIM", speakerId: "prop-2" }, t)],
+      ["START_SPEECH", () => round.debater("opp-1", { type: "START_SPEECH", slotId: "opp-1st" }, t)],
+      ["END_SPEECH by the speaker", () => round.debater("prop-1", { type: "END_SPEECH", slotId: "prop-1st" }, t)],
+      ["END_SPEECH by the admin", () => round.admin({ type: "END_SPEECH", slotId: "prop-1st" }, t)],
+      ["PAUSE", () => round.pause(t)],
+      ["RESUME", () => round.resume(t)],
+      ["REQUEST_POI", () => round.debater("opp-2", { type: "REQUEST_POI", askerId: "opp-2" }, t)],
+      ["WITHDRAW_POI", () => round.debater("opp-1", { type: "WITHDRAW_POI", askerId: "opp-1" }, t)],
+      ["ACCEPT_POI", () => round.debater("prop-1", { type: "ACCEPT_POI", askerId: "opp-1" }, t)],
+      ["LATER_POI", () => round.debater("prop-1", { type: "LATER_POI", askerId: "opp-1" }, t)],
+      ["DECLINE_POI", () => round.debater("prop-1", { type: "DECLINE_POI", askerId: "opp-1" }, t)],
+      ["UNDO", () => round.undo(t)],
+      ["CLOSE_ROUND", () => round.admin({ type: "CLOSE_ROUND" }, t)],
+    ];
+    for (const [name, send] of commands) {
+      expect(send().rejection, name).toBe("ROUND_FINISHED");
+    }
+    expect(round.log).toHaveLength(logLength);
+
+    // Popups would clear at 0:30 left and the speech would end at 0:00; after the close, nothing is emitted.
+    expect(round.tick(T0 + SPEECH_MS).events).toEqual([]);
+    expect(round.tick(T0 + 10 * SPEECH_MS).events).toEqual([]);
+    expect(round.log).toHaveLength(logLength);
   });
 });

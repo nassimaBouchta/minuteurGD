@@ -8,6 +8,7 @@ import {
   eventsSince,
   isExpired,
   listPopups,
+  parseCommandRequest,
   phase,
   questionLeftMs,
   receive,
@@ -19,7 +20,7 @@ import {
   tick,
   usedMs,
 } from "../src/index.ts";
-import type { Command, RoundState } from "../src/index.ts";
+import type { Command, RoundState, Sender } from "../src/index.ts";
 import {
   copy,
   createRound,
@@ -330,6 +331,21 @@ describe("Admin and sync", () => {
     ok(round.debater("opp-1", request, T0 + 60_000, tokenOf("opp-1")));
   });
 
+  it("A debater command with a missing or wrong claim token is rejected with `BAD_TOKEN` (no token field at all)", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    const request: Command = { type: "REQUEST_POI", askerId: "opp-1" };
+    const raw: unknown = { from: { role: "debater", speakerId: "opp-1" }, command: request };
+
+    // Straight to the authority, untyped.
+    rejected(round.send((raw as { from: unknown }).from as Sender, request, T0 + 60_000), "BAD_TOKEN");
+    // Through the message path: it parses, then fails the token check.
+    const parsed = parseCommandRequest(raw);
+    expect(parsed).not.toBeNull();
+    rejected(round.send(parsed!.from, parsed!.command, T0 + 60_000), "BAD_TOKEN");
+    expect(listPopups(round.state, T0 + 60_000)).toEqual([]);
+  });
+
   describe("An automatic event emitted late carries its computed due time as `at`, even when that is earlier than the previous event’s: a Done tapped with 10 s left and undone 15 s later ends the speech again at exactly 0:00, 5 s before the undo.", () => {
     it("Done undone after 0:00", () => {
       const round = createRound();
@@ -416,6 +432,72 @@ describe("Admin and sync", () => {
 
     rejected(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0, tokenOf("prop-1")), "BAD_TOKEN");
     ok(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-1st" }, T0, "token-new"));
+  });
+
+  it("A device claiming a second name is rejected with `INVALID_COMMAND`.", () => {
+    const round = createRound();
+    ok(round.admin({ type: "RELEASE_CLAIM", speakerId: "opp-3" }, SETUP_AT + 30_000));
+
+    // prop-1's phone, which already holds prop-1, tries to take opp-3 as well.
+    rejected(round.claim("opp-3", SETUP_AT + 31_000, deviceOf("prop-1"), "token-second"), "INVALID_COMMAND");
+    expect(round.state.claims["opp-3"]).toBeUndefined();
+    expect(round.state.claims["prop-1"]).toBe(deviceOf("prop-1"));
+
+    ok(round.claim("opp-3", SETUP_AT + 32_000, "device-opp-3-new", "token-opp-3-new"));
+    expect(round.state.claims["opp-3"]).toBe("device-opp-3-new");
+  });
+
+  describe("Admin actions on behalf of a debater go through the same checks.", () => {
+    it("Request POI for an opponent in opening protected time is rejected with `PROTECTED_TIME`.", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      rejected(round.admin({ type: "REQUEST_POI", askerId: "opp-1" }, T0 + 30_000), "PROTECTED_TIME");
+      expect(speechOf(round.state).popups).toEqual({});
+    });
+
+    it("Request POI for the speaker’s teammate is rejected with `NOT_OPPONENT`.", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      rejected(round.admin({ type: "REQUEST_POI", askerId: "prop-2" }, T0 + 60_000), "NOT_OPPONENT");
+      expect(speechOf(round.state).popups).toEqual({});
+    });
+
+    it("Decline during question time is rejected with `QUESTION_ACTIVE`.", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.request("opp-2", T0 + 61_000));
+      ok(round.accept("opp-1", T0 + 62_000)); // question time until T0 + 77_000
+      rejected(round.admin({ type: "DECLINE_POI", askerId: "opp-2" }, T0 + 65_000), "QUESTION_ACTIVE");
+      expect(speechOf(round.state).popups).toEqual({ "opp-2": { status: "pending", requestedAt: T0 + 61_000 } });
+    });
+
+    it("An accepted Request POI is recorded with `by` admin and the asker’s id.", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      const requested = lastEvent(ok(round.admin({ type: "REQUEST_POI", askerId: "opp-1" }, T0 + 60_000)));
+      expect(requested).toMatchObject({ type: "POI_REQUESTED", askerId: "opp-1", at: T0 + 60_000, by: ADMIN });
+      expect(speechOf(round.state).popups).toEqual({ "opp-1": { status: "pending", requestedAt: T0 + 60_000 } });
+    });
+  });
+
+  describe("receive", () => {
+    it("An event already held is ignored: the replica is unchanged.", () => {
+      const round = playBusyRound();
+      const phone = createReplica(round.log);
+      const before = copy(phone);
+      for (const event of [round.log[0]!, round.log[10]!, round.log[round.log.length - 1]!]) {
+        expect(receive(phone, event), `version ${event.version}`).toEqual(before);
+      }
+    });
+
+    it("A version gap throws: the device must catch up first.", () => {
+      const round = playBusyRound();
+      const phone = createReplica(round.log.slice(0, 10)); // holds versions 1..10
+      expect(() => receive(phone, round.log[11]!)).toThrow(); // version 12
+      expect(phone.log).toHaveLength(10);
+      expect(receive(phone, round.log[10]!).log).toHaveLength(11); // version 11 is next, so it is fine
+    });
   });
 
   it("Claim tokens never enter the log or the state.", () => {

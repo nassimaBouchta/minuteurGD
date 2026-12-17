@@ -1,8 +1,8 @@
 // Rules the API documents beyond the checklist: config validation, config
 // commands with an invalid config, and malformed command messages.
 import { describe, expect, it } from "vitest";
-import { createAuthority, handle, parseCommandRequest, validateConfig } from "../src/index.ts";
-import type { CommandRequest, DebateConfig } from "../src/index.ts";
+import { ADMIN, createAuthority, handle, parseCommandRequest, parseEvent, validateConfig } from "../src/index.ts";
+import type { CommandRequest, DebateConfig, RoundEvent } from "../src/index.ts";
 import { createRound, rejected, SETUP_AT, testConfig } from "./helpers.ts";
 
 describe("validateConfig", () => {
@@ -83,5 +83,30 @@ describe("parseCommandRequest", () => {
     ["a payload of the wrong type", { from: { role: "admin" }, command: { type: "START_SPEECH", slotId: 42 } }],
   ])("returns null for %s", (_name, raw) => {
     expect(parseCommandRequest(raw)).toBeNull();
+  });
+});
+
+describe("parseEvent", () => {
+  const requested: RoundEvent = { type: "POI_REQUESTED", askerId: "opp-1", version: 9, at: SETUP_AT + 60_000, by: "opp-1" };
+
+  it("returns a well-formed event", () => {
+    expect(parseEvent(requested)).toEqual(requested);
+    const created: RoundEvent = { type: "ROUND_CREATED", config: testConfig(), version: 1, at: SETUP_AT, by: ADMIN };
+    expect(parseEvent(created)).toEqual(created);
+  });
+
+  it("strips unknown fields such as a token", () => {
+    const claimed: RoundEvent = { type: "NAME_CLAIMED", speakerId: "opp-1", deviceId: "device-opp-1", version: 5, at: SETUP_AT, by: "opp-1" };
+    const parsed = parseEvent({ ...claimed, token: "token-opp-1" });
+    expect(parsed).toEqual(claimed);
+    expect(parsed).not.toHaveProperty("token");
+  });
+
+  it.each<[string, unknown]>([
+    ["null", null],
+    ["an empty `by`", { ...requested, by: "" }],
+    ["an unknown type", { ...requested, type: "FLY" }],
+  ])("returns null for %s", (_name, raw) => {
+    expect(parseEvent(raw)).toBeNull();
   });
 });

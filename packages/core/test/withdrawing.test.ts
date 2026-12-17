@@ -45,6 +45,16 @@ describe("Withdrawing", () => {
     rejected(round.withdraw("opp-1", T0 + 63_000), "NO_SUCH_POPUP");
   });
 
+  it("A withdrawal from someone who is not an opponent of the speaker is rejected with `NOT_OPPONENT`.", () => {
+    const round = createRound();
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 60_000));
+
+    rejected(round.withdraw("prop-2", T0 + 61_000), "NOT_OPPONENT"); // the speaker's teammate
+    rejected(round.withdraw("prop-1", T0 + 61_000), "NOT_OPPONENT"); // the speaker
+    expect(speechOf(round.state).popups).toEqual({ "opp-1": { status: "pending", requestedAt: T0 + 60_000 } });
+  });
+
   it("Withdrawing is allowed while the popup exists, including during safe time, question time and an admin pause.", () => {
     const round = createRound();
     ok(round.start("prop-1st", T0));
