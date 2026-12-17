@@ -1,27 +1,45 @@
 // The authority's rules: validates commands, appends events, and emits the
 // automatic events at their computed time. Pure: the admin app owns the
 // timer and storage, and passes `now` in.
-import type { Authority, CommandRequest, DueEvent, HandleResult, RoundEvent, RoundState, TickResult, Tokens } from "./types.ts";
-import { notImplemented } from "./not-implemented.ts";
+import { ADMIN, AUTO, validateConfig } from "./config.ts";
+import { automaticBody, nextAutomatic } from "./automatic.ts";
+import { canAnswer, canRequest } from "./derive.ts";
+import { apply, canUndo, initialState, replay } from "./reducer.ts";
+import { parseCommandRequest } from "./schemas.ts";
+import { slotOf, teamOf } from "./timing.ts";
+import type {
+  Actor,
+  Answer,
+  Authority,
+  CommandRequest,
+  CommandType,
+  DebateConfig,
+  EventBody,
+  HandleResult,
+  RejectionReason,
+  RoundEvent,
+  RoundState,
+  TickResult,
+  Tokens,
+} from "./types.ts";
+
+export { nextAutomatic } from "./automatic.ts";
 
 /** An authority with an empty log and no tokens. The first accepted command must be CREATE_ROUND. */
 export function createAuthority(): Authority {
-  return notImplemented("createAuthority");
+  return { log: [], state: initialState(), tokens: {} };
 }
 
 /** Rebuilds the authority from a stored log and its claim tokens, after the admin tab reloads. */
 export function restoreAuthority(log: readonly RoundEvent[], tokens: Tokens): Authority {
-  return notImplemented("restoreAuthority", log, tokens);
+  return { log: [...log], state: replay(log), tokens: { ...tokens } };
 }
 
-/**
- * The next automatic event and its due time, or null (no speech running, or
- * paused). QUESTION_ENDED when question time runs out; POPUPS_CLEARED when
- * closing protected time starts while popups exist; SPEECH_ENDED at 0:00.
- * The due time depends only on the state, not on `now`.
- */
-export function nextAutomatic(state: RoundState): DueEvent | null {
-  return notImplemented("nextAutomatic", state);
+function append(authority: Authority, body: EventBody, at: number, by: Actor): { authority: Authority; event: RoundEvent } {
+  const event = { ...body, version: authority.log.length + 1, at, by } as RoundEvent;
+  const log = [...authority.log, event];
+  const state = event.type === "UNDO" ? replay(log) : apply(authority.state, event);
+  return { authority: { ...authority, log, state }, event };
 }
 
 /**
@@ -29,7 +47,17 @@ export function nextAutomatic(state: RoundState): DueEvent | null {
  * own due time as `at` and `by` "auto". The admin app calls it from its timer.
  */
 export function tick(authority: Authority, now: number): TickResult {
-  return notImplemented("tick", authority, now);
+  let current = authority;
+  const events: RoundEvent[] = [];
+  // A speech has at most three automatic events in a row (question end, popups cleared, 0:00).
+  for (let i = 0; i < 8; i++) {
+    const due = nextAutomatic(current.state);
+    if (due === null || due.at > now) break;
+    const appended = append(current, automaticBody(current.state, due), due.at, AUTO);
+    current = appended.authority;
+    events.push(appended.event);
+  }
+  return { authority: current, events };
 }
 
 /**
@@ -46,5 +74,181 @@ export function tick(authority: Authority, now: number): TickResult {
  * RESUME, UNDO, CLOSE_ROUND.
  */
 export function handle(authority: Authority, request: CommandRequest, now: number): HandleResult {
-  return notImplemented("handle", authority, request, now);
+  const before = tick(authority, now);
+  const decision = decide(before.authority, request, now);
+  if (!decision.ok) return { authority: before.authority, events: before.events, rejection: decision.reason };
+
+  const appended = append(before.authority, decision.body, now, decision.by);
+  const withTokens: Authority = { ...appended.authority, tokens: nextTokens(appended.authority.tokens, appended.event, request) };
+  const after = tick(withTokens, now);
+  return { authority: after.authority, events: [...before.events, appended.event, ...after.events], rejection: null };
+}
+
+function nextTokens(tokens: Tokens, event: RoundEvent, request: CommandRequest): Tokens {
+  switch (event.type) {
+    case "NAME_CLAIMED":
+      return request.from.role === "debater" ? { ...tokens, [event.speakerId]: request.from.token } : tokens;
+    case "CLAIM_RELEASED": {
+      const copy = { ...tokens };
+      delete copy[event.speakerId];
+      return copy;
+    }
+    case "ROUND_CLOSED":
+      return {};
+    default:
+      return tokens;
+  }
+}
+
+type Decision = { ok: true; body: EventBody; by: Actor } | { ok: false; reason: RejectionReason };
+
+const ADMIN_ONLY: ReadonlySet<CommandType> = new Set<CommandType>([
+  "CREATE_ROUND",
+  "UPDATE_CONFIG",
+  "RELEASE_CLAIM",
+  "PAUSE",
+  "RESUME",
+  "UNDO",
+  "CLOSE_ROUND",
+]);
+
+const ANSWERS = { ACCEPT_POI: "accept", LATER_POI: "later", DECLINE_POI: "decline" } as const satisfies Partial<
+  Record<CommandType, Answer>
+>;
+const ANSWER_EVENTS = { accept: "POI_ACCEPTED", later: "POI_LATER", decline: "POI_DECLINED" } as const;
+
+function reject(reason: RejectionReason): Decision {
+  return { ok: false, reason };
+}
+
+/** Validates a command against an authority whose automatic events are up to date with `now`. */
+function decide(authority: Authority, raw: CommandRequest, now: number): Decision {
+  const request = parseCommandRequest(raw);
+  if (request === null) return reject("INVALID_COMMAND");
+  const { from, command } = request;
+  const state = authority.state;
+  const isAdmin = from.role === "admin";
+
+  if (state.closed) return reject("ROUND_FINISHED");
+  if (!isAdmin && ADMIN_ONLY.has(command.type)) return reject("NOT_ADMIN");
+  if (!isAdmin) {
+    if (from.token === "") return reject("BAD_TOKEN");
+    if (command.type !== "CLAIM_NAME") {
+      const token = authority.tokens[from.speakerId];
+      if (token === undefined || token !== from.token || state.claims[from.speakerId] === undefined) {
+        return reject("BAD_TOKEN");
+      }
+    }
+  }
+  const by: Actor = isAdmin ? ADMIN : from.speakerId;
+  const accept = (body: EventBody): Decision => ({ ok: true, body, by });
+
+  if (command.type === "CREATE_ROUND") {
+    if (state.config !== null || validateConfig(command.config).length > 0) return reject("INVALID_COMMAND");
+    return accept({ type: "ROUND_CREATED", config: command.config });
+  }
+  const config = state.config;
+  if (config === null) return reject("INVALID_COMMAND");
+  if (state.finished && command.type !== "UNDO" && command.type !== "CLOSE_ROUND") return reject("ROUND_FINISHED");
+
+  const speech = state.speech;
+  const slot = slotOf(state);
+
+  switch (command.type) {
+    case "UPDATE_CONFIG":
+      if (validateConfig(command.config).length > 0 || !compatible(state, config, command.config)) {
+        return reject("INVALID_COMMAND");
+      }
+      return accept({ type: "CONFIG_UPDATED", config: command.config });
+
+    case "CLAIM_NAME": {
+      if (from.role !== "debater") return reject("INVALID_COMMAND");
+      if (teamOf(config, from.speakerId) === null) return reject("INVALID_COMMAND");
+      const holder = state.claims[from.speakerId];
+      if (holder !== undefined) return reject(holder === command.deviceId ? "INVALID_COMMAND" : "NAME_TAKEN");
+      if (Object.values(state.claims).includes(command.deviceId)) return reject("INVALID_COMMAND");
+      return accept({ type: "NAME_CLAIMED", speakerId: from.speakerId, deviceId: command.deviceId });
+    }
+
+    case "RELEASE_CLAIM":
+      if (state.claims[command.speakerId] === undefined) return reject("INVALID_COMMAND");
+      return accept({ type: "CLAIM_RELEASED", speakerId: command.speakerId });
+
+    case "START_SPEECH":
+      if (speech !== null || slot === null || slot.id !== command.slotId) return reject("INVALID_COMMAND");
+      if (!isAdmin && from.speakerId !== slot.speakerId) return reject("NOT_SPEAKER");
+      return accept({ type: "SPEECH_STARTED", slotId: slot.id });
+
+    case "END_SPEECH":
+      if (speech === null || slot === null) return reject("NOT_RUNNING");
+      if (speech.slotId !== command.slotId) return reject("INVALID_COMMAND");
+      if (!isAdmin && from.speakerId !== slot.speakerId) return reject("NOT_SPEAKER");
+      if (!isAdmin && speech.pausedByAdmin) return reject("PAUSED");
+      return accept({ type: "SPEECH_ENDED", slotId: speech.slotId });
+
+    case "PAUSE":
+      if (speech === null) return reject("NOT_RUNNING");
+      if (speech.pausedByAdmin) return reject("INVALID_COMMAND");
+      return accept({ type: "PAUSED" });
+
+    case "RESUME":
+      if (speech === null) return reject("NOT_RUNNING");
+      if (!speech.pausedByAdmin) return reject("INVALID_COMMAND");
+      return accept({ type: "RESUMED" });
+
+    case "REQUEST_POI": {
+      if (!isAdmin && command.askerId !== from.speakerId) return reject("INVALID_COMMAND");
+      const check = canRequest(state, now, command.askerId);
+      if (!check.ok) return reject(check.reason);
+      return accept({ type: "POI_REQUESTED", askerId: command.askerId });
+    }
+
+    case "WITHDRAW_POI": {
+      if (!isAdmin && command.askerId !== from.speakerId) return reject("INVALID_COMMAND");
+      if (speech === null || slot === null) return reject("NOT_RUNNING");
+      const team = teamOf(config, command.askerId);
+      if (team === null) return reject("INVALID_COMMAND");
+      if (team === slot.team) return reject("NOT_OPPONENT");
+      if (speech.popups[command.askerId] === undefined) return reject("NO_SUCH_POPUP");
+      return accept({ type: "POI_WITHDRAWN", askerId: command.askerId });
+    }
+
+    case "ACCEPT_POI":
+    case "LATER_POI":
+    case "DECLINE_POI": {
+      if (speech === null || slot === null) return reject("NOT_RUNNING");
+      if (!isAdmin && from.speakerId !== slot.speakerId) return reject("NOT_SPEAKER");
+      const answer = ANSWERS[command.type];
+      const check = canAnswer(state, now, command.askerId, answer);
+      if (!check.ok) return reject(check.reason);
+      return accept({ type: ANSWER_EVENTS[answer], askerId: command.askerId });
+    }
+
+    case "UNDO":
+      return canUndo(authority.log) ? accept({ type: "UNDO" }) : reject("NOTHING_TO_UNDO");
+
+    case "CLOSE_ROUND":
+      return accept({ type: "ROUND_CLOSED" });
+  }
+}
+
+/**
+ * A config change keeps the round's structure: the same speech ids in the
+ * same order, the same speaker ids, and the same speaker for every speech
+ * that has started or ended.
+ */
+function compatible(state: RoundState, current: DebateConfig, next: DebateConfig): boolean {
+  if (next.speeches.length !== current.speeches.length) return false;
+  const started = state.speech === null ? state.speechIndex : state.speechIndex + 1;
+  const sameSlots = current.speeches.every((slot, i) => {
+    const other = next.speeches[i];
+    if (other === undefined || other.id !== slot.id || other.team !== slot.team) return false;
+    return i >= started || other.speakerId === slot.speakerId;
+  });
+  const sameSpeakers = (["prop", "opp"] as const).every((side) => {
+    const a = current.teams[side].speakers.map((s) => s.id);
+    const b = next.teams[side].speakers.map((s) => s.id);
+    return a.length === b.length && a.every((id, i) => id === b[i]);
+  });
+  return sameSlots && sameSpeakers;
 }
