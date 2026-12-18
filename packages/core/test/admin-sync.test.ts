@@ -315,7 +315,7 @@ describe("Admin and sync", () => {
     });
   });
 
-  it("A settings change must keep the speech ids, the speaker ids and the speaker of every speech already started; otherwise it is rejected with `INVALID_COMMAND`.", () => {
+  it("A settings change must keep the speech ids, the speaker ids in their order, and the speaker of the running speech and every speech before it; otherwise it is rejected with `INVALID_COMMAND`.", () => {
     const round = createRound();
     const config = testConfig();
     const renamedSlot: DebateConfig = {
@@ -542,7 +542,7 @@ describe("Admin and sync", () => {
     expect(listPopups(round.state, T0 + 60_000)).toEqual([]);
   });
 
-  describe("When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done gets `PAUSED`.", () => {
+  describe("When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done from someone allowed to send it gets `PAUSED`.", () => {
     const malformed = { type: "REQUEST_POI" } as unknown as Command;
 
     it("after the round is finished", () => {

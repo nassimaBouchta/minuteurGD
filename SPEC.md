@@ -69,13 +69,13 @@ A debater is Speaker during their own speech and Opponent during the other team�
 
 The admin fills in every value below before the round starts, and can change any of them later (`CONFIG_UPDATED`, admin only). Name changes show at once. Timing and POI changes apply only to speeches that have not started yet: a running speech keeps the settings it started with.
 
-A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team, in the same order; and the same speaker for the running speech and every speech before it in the order (between speeches, every speech before the next one). So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
+A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team, in the same order; and the same speaker for the running speech and every speech before it in the order (between speeches, every speech before the next one). So a reply speaker can be changed until that reply starts, or until the round moves past it if it is skipped. Any other change is rejected with `INVALID_COMMAND`.
 
 In interactive mode, a change to a team’s pool must leave it above what the team has already used, counting the running speech so far, as long as the team still has a speech to give (one that has not started and is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`.
 
 A settings change never skips a speech or finishes the round on its own; only a speech end skips speeches. It can bring a skipped speech back when its team’s pool grows. This holds even when an undo replays the change against an earlier state: if that leaves a team’s next speech with an empty pool, the speech is not skipped. It waits, showing 0:00, until the admin raises the pool; started anyway, it ends at once.
 
-The time mode can be changed only until the first speech starts. After that, a change of mode is rejected with `INVALID_COMMAND`; every other setting can still change.
+The time mode can be changed only until the first speech starts (a Start that is undone does not count). After that, a change of mode is rejected with `INVALID_COMMAND`; every other setting can still change.
 
 ### Round language
 
@@ -293,7 +293,7 @@ interface RoundState {
   poolUsedMs: { prop: number; opp: number }; // interactive mode
   skipped: string[];                     // speech ids skipped (empty pool)
   claims: Record<string, string>;        // speakerId -> public device id, never the claim token
-  finished: boolean;                     // every speech ended or skipped; undo can reopen it after a tapped end
+  finished: boolean;                     // every speech ended or skipped; undo can still reopen it (see Principles)
   closed: boolean;                       // ROUND_CLOSED: every copy of the log is being deleted
 }
 
@@ -467,7 +467,7 @@ When several codes apply, the authority returns the first in this order:
 3. `NOT_ADMIN` for an admin-only command from a debater.
 4. `BAD_TOKEN`.
 5. `ROUND_FINISHED` once the round is finished, except for `UNDO` and closing the round.
-6. The command’s own checks. Among them, `PAUSED` comes before `QUESTION_ACTIVE`: while the admin pauses, a request, an answer or the speaker’s Done gets `PAUSED`, even during question time.
+6. The command’s own checks. These first check that a speech is running and that the sender may act in it (`NOT_RUNNING`, `NOT_SPEAKER`, `NOT_OPPONENT`, and `INVALID_COMMAND` for a wrong speech or asker). Then `PAUSED` comes before `QUESTION_ACTIVE`: while the admin pauses, a request, an answer or the speaker’s Done from someone allowed to send it gets `PAUSED`, even during question time.
 
 ## System architecture
 
@@ -756,7 +756,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Undo also cancels the automatic events that came after the undone action; they are emitted again if still due.
 - [ ] Undo with no action left to cancel is rejected with `NOTHING_TO_UNDO`.
 - [ ] Undo never cancels the Start of a speech that has ended: after a speech ends at 0:00 with nothing tapped since its Start, Undo is rejected with `NOTHING_TO_UNDO`. While a speech is running, Undo can cancel its Start.
-- [ ] A settings change must keep the speech ids, the speaker ids and the speaker of every speech already started; otherwise it is rejected with `INVALID_COMMAND`.
+- [ ] A settings change must keep the speech ids, the speaker ids in their order, and the speaker of the running speech and every speech before it; otherwise it is rejected with `INVALID_COMMAND`.
 - [ ] Changing the time mode after the first speech has started is rejected with `INVALID_COMMAND`.
 - [ ] Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.
 - [ ] Pause and resume do not change time left, question time left or safe time left.
@@ -764,7 +764,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] A name change shows at once, even during a speech.
 - [ ] An admin-only command from a debater is rejected with `NOT_ADMIN`.
 - [ ] A debater command with a missing or wrong claim token is rejected with `BAD_TOKEN`.
-- [ ] When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done gets `PAUSED`.
+- [ ] When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done from someone allowed to send it gets `PAUSED`.
 - [ ] An automatic event emitted late carries its computed due time as `at`, even when that is earlier than the previous event’s: a Done tapped with 10 s left and undone 15 s later ends the speech again at exactly 0:00, 5 s before the undo.
 - [ ] A round whose last event is more than 24 h old counts as expired, so the relay and the admin app delete it.
 - [ ] Replaying the full log from scratch gives the same state as applying events live.
