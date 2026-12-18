@@ -218,17 +218,37 @@ function latestOpenAction(log: readonly RoundEvent[], before: number, cancelled:
 }
 
 /**
+ * The index of the action an UNDO at index `before` cancels, or -1 when there
+ * is none: the latest round action not already cancelled, unless that is the
+ * Start of a speech that has since ended. That Start is never cancelled, and
+ * since UNDO only ever takes the latest action, nothing before it is either.
+ * A tapped end would itself be the latest action, so only an automatic end
+ * at 0:00 can leave a speech's Start as the latest action.
+ */
+function undoTarget(log: readonly RoundEvent[], before: number, cancelled: ReadonlySet<number>): number {
+  const target = latestOpenAction(log, before, cancelled);
+  if (log[target]?.type !== "SPEECH_STARTED") return target;
+  for (let k = target + 1; k < before; k++) {
+    const e = log[k];
+    if (e !== undefined && e.type === "SPEECH_ENDED" && !cancelled.has(e.version)) return -1;
+  }
+  return target;
+}
+
+/**
  * Versions cancelled by the UNDO events in the log. Each UNDO cancels the
  * latest round action not already cancelled (SPEECH_STARTED, SPEECH_ENDED
  * sent by a speaker or the admin, PAUSED, RESUMED and the POI_* actions),
  * plus every automatic event (`by` "auto") with a higher version. Claims,
- * releases, config events, ROUND_CLOSED and UNDO are never cancelled.
+ * releases, config events, ROUND_CLOSED and UNDO are never cancelled, and
+ * neither is the Start of a speech that has ended: an UNDO whose latest
+ * action is such a Start cancels nothing (the authority rejects it).
  */
 export function cancelledVersions(log: readonly RoundEvent[]): ReadonlySet<number> {
   const cancelled = new Set<number>();
   log.forEach((event, i) => {
     if (event.type !== "UNDO") return;
-    const target = latestOpenAction(log, i, cancelled);
+    const target = undoTarget(log, i, cancelled);
     const targetEvent = log[target];
     if (targetEvent === undefined) return;
     cancelled.add(targetEvent.version);
@@ -240,9 +260,9 @@ export function cancelledVersions(log: readonly RoundEvent[]): ReadonlySet<numbe
   return cancelled;
 }
 
-/** Whether an UNDO appended now would have a round action to cancel. */
+/** Whether an UNDO appended now would have a round action to cancel. False when the latest is the Start of a speech that has ended. */
 export function canUndo(log: readonly RoundEvent[]): boolean {
-  return latestOpenAction(log, log.length, cancelledVersions(log)) >= 0;
+  return undoTarget(log, log.length, cancelledVersions(log)) >= 0;
 }
 
 /** The state after the whole log: every event that is neither UNDO nor cancelled, applied in order. `version` is the log's length. */

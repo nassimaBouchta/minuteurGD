@@ -186,7 +186,7 @@ The speech state diagram under Domain model and events is authoritative.
 
 - Pause and resume the running speech (for interruptions in the room). Everything freezes while paused.
 - End the current speech, even while it is paused, or start the next one on behalf of a speaker.
-- Undo the last round action (for example a mis-tapped Done or Accept). Several undos in a row are allowed. Name claims, claim releases and settings changes are never undone.
+- Undo the last round action (for example a mis-tapped Done or Accept). Several undos in a row are allowed. Name claims, claim releases and settings changes are never undone, and neither is the Start of a speech that has ended (see Principles).
 - Release a name claim so a debater can rejoin from another phone.
 - Change settings (`CONFIG_UPDATED`). Name changes show at once; timing and POI changes apply only to speeches that have not started yet.
 - Act on behalf of any debater, for example tap Request POI for an opponent or Accept for the speaker. These actions follow the normal rules. Only pause, resume, start speech, end speech, undo and release claim bypass them.
@@ -270,7 +270,7 @@ The round is an append-only event log, and state is a pure function of it: `stat
 - **Timestamps, not countdowns.** State stores when a clock or countdown last started and how much was used, or was left, at that moment. Time left is derived from `now`. This is how a pause freezes question time and safe time: they store their remaining duration, not an end timestamp. No device runs a ticking counter as its source of truth.
 - **Pure and deterministic.** `apply(state, event)` reads `event.at` for time and never calls `Date.now()`. Time-based transitions (end of question time, start of closing protected time, 0:00) are computed from state plus a `now` passed in. Events are applied in version order, but `at` does not always increase: an automatic event emitted late carries its computed due time (see Events).
 - **Validated commands, recorded events.** Clients send commands (“request POI”). The authority validates them against the current state and rules, then appends an event or rejects the command with a reason. Admin actions on behalf of a debater go through the same checks.
-- **Undo by appending.** `UNDO` is appended to the log like any other event. Nothing is ever removed, and version numbers only go up. Each `UNDO` cancels the latest round action that is not already cancelled (starting or ending a speech, pause, resume, or any POI action), together with the automatic events that came after that action. Name claims, claim releases, settings changes, `ROUND_CREATED`, `ROUND_CLOSED` and `UNDO` itself are never undone. The state is what replaying the log without the cancelled events gives. The authority then recomputes the automatic events and emits them again if they are still due. Several undos in a row cancel earlier and earlier actions; when nothing is left to cancel, `UNDO` is rejected with `NOTHING_TO_UNDO`. Undo means “as if it was never tapped”: the time between the cancelled action and the undo counts as it would have without that action, so after undoing a mis-tapped Accept, the speaking clock has run the whole time, and that time, question time included, is charged to the speaker.
+- **Undo by appending.** `UNDO` is appended to the log like any other event. Nothing is ever removed, and version numbers only go up. Each `UNDO` cancels the latest round action that is not already cancelled (starting or ending a speech, pause, resume, or any POI action), together with the automatic events that came after that action. Name claims, claim releases, settings changes, `ROUND_CREATED`, `ROUND_CLOSED` and `UNDO` itself are never undone. The state is what replaying the log without the cancelled events gives. The authority then recomputes the automatic events and emits them again if they are still due. Several undos in a row cancel earlier and earlier actions; when nothing is left to cancel, `UNDO` is rejected with `NOTHING_TO_UNDO`. Undo never cancels the Start of a speech that has ended. A tapped Done or admin end is itself a later action and is cancelled first, so this happens only when a speech ended at 0:00 and the latest action left in it is its Start. Then `UNDO` is rejected with `NOTHING_TO_UNDO`, and nothing before that Start can be cancelled either. While a speech is running, undoing its Start is allowed. Undo means “as if it was never tapped”: the time between the cancelled action and the undo counts as it would have without that action, so after undoing a mis-tapped Accept, the speaking clock has run the whole time, and that time, question time included, is charged to the speaker.
 
 ### State
 
@@ -445,7 +445,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NOT_ADMIN` | An admin-only command from a debater |
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
 | `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later |
-| `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel |
+| `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
 
@@ -732,6 +732,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Two undos in a row cancel the last two actions.
 - [ ] Undo also cancels the automatic events that came after the undone action; they are emitted again if still due.
 - [ ] Undo with no action left to cancel is rejected with `NOTHING_TO_UNDO`.
+- [ ] Undo never cancels the Start of a speech that has ended: after a speech ends at 0:00 with nothing tapped since its Start, Undo is rejected with `NOTHING_TO_UNDO`. While a speech is running, Undo can cancel its Start.
 - [ ] Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.
 - [ ] Pause and resume do not change time left, question time left or safe time left.
 - [ ] A timing or POI change during a speech changes nothing in that speech; the next speech uses it.

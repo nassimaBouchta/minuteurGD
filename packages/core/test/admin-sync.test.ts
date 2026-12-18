@@ -4,7 +4,9 @@ import {
   ADMIN,
   AUTO,
   cancelledVersions,
+  canUndo,
   createReplica,
+  currentSlot,
   eventsSince,
   isExpired,
   listPopups,
@@ -29,10 +31,12 @@ import {
   ok,
   QUESTION_MS,
   rejected,
+  REPLY_MS,
   S,
   SETUP_AT,
   SPEECH_MS,
   speechOf,
+  startSlot,
   T0,
   testConfig,
   tokenOf,
@@ -190,6 +194,110 @@ describe("Admin and sync", () => {
     const logLength = round.log.length;
     rejected(round.undo(T0 + 2_000), "NOTHING_TO_UNDO");
     expect(round.log).toHaveLength(logLength);
+  });
+
+  describe("Undo never cancels the Start of a speech that has ended: after a speech ends at 0:00 with nothing tapped since its Start, Undo is rejected with `NOTHING_TO_UNDO`. While a speech is running, Undo can cancel its Start.", () => {
+    const endAt = T0 + SPEECH_MS;
+
+    it("a speech that ended at 0:00 with nothing tapped since Start", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      round.tick(endAt);
+      expect(round.state.speech).toBeNull();
+      const log = copy(round.log);
+      const state = copy(round.state);
+
+      expect(canUndo(round.log)).toBe(false);
+      rejected(round.undo(endAt + 5_000), "NOTHING_TO_UNDO");
+      expect(round.log).toEqual(log);
+      expect(round.state).toEqual(state);
+      expect(currentSlot(round.state)?.id).toBe("opp-1st");
+    });
+
+    it("nothing before that Start can be cancelled either", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + 100_000)); // an earlier speech, ended with Done
+      const secondAt = T0 + 110_000;
+      ok(round.start("opp-1st", secondAt));
+      round.tick(secondAt + SPEECH_MS);
+
+      expect(canUndo(round.log)).toBe(false);
+      rejected(round.undo(secondAt + SPEECH_MS + 5_000), "NOTHING_TO_UNDO");
+      expect(cancelledVersions(round.log).size).toBe(0);
+      expect(currentSlot(round.state)?.id).toBe("prop-2nd");
+    });
+
+    it("the next speech's Start can be undone while it runs; the Undo after that is rejected", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      round.tick(endAt);
+      const started = lastEvent(ok(round.start("opp-1st", endAt + 10_000)));
+
+      expect(canUndo(round.log)).toBe(true);
+      ok(round.undo(endAt + 15_000));
+      expect([...cancelledVersions(round.log)]).toEqual([started.version]);
+      expect(round.state.speech).toBeNull();
+      expect(currentSlot(round.state)?.id).toBe("opp-1st");
+      rejected(round.undo(endAt + 16_000), "NOTHING_TO_UNDO");
+    });
+
+    it("an action tapped during the ended speech can still be undone; the speech then ends again at 0:00", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      const requested = lastEvent(ok(round.request("opp-1", T0 + 60_000)));
+      const [cleared, ended] = round.tick(endAt).events; // popups cleared at 0:30 left, then the end at 0:00
+      expect(cleared).toMatchObject({ type: "POPUPS_CLEARED", by: AUTO });
+      expect(ended).toMatchObject({ type: "SPEECH_ENDED", at: endAt, by: AUTO });
+
+      const { events } = ok(round.undo(endAt + 5_000));
+      expect(events).toEqual([
+        expect.objectContaining({ type: "UNDO", at: endAt + 5_000, by: ADMIN }),
+        expect.objectContaining({ type: "SPEECH_ENDED", slotId: "prop-1st", at: endAt, by: AUTO }),
+      ]);
+      expect([...cancelledVersions(round.log)].sort((a, b) => a - b)).toEqual([requested.version, cleared!.version, ended!.version]);
+      expect(round.state.speech).toBeNull();
+
+      rejected(round.undo(endAt + 6_000), "NOTHING_TO_UNDO");
+      expect(replay(round.log)).toEqual(round.state);
+    });
+
+    it("a Done undone after 0:00: the speech ends again at 0:00 and its Start stays", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.done(endAt - 10_000));
+      ok(round.undo(endAt + 5_000)); // the speech ends again at 0:00, 5 s before this undo
+      expect(round.state.speech).toBeNull();
+
+      rejected(round.undo(endAt + 6_000), "NOTHING_TO_UNDO");
+      expect(currentSlot(round.state)?.id).toBe("opp-1st");
+    });
+
+    it("the last reply ends at 0:00: the round stays finished", () => {
+      const round = createRound();
+      const replyAt = startSlot(round, "prop-reply", T0);
+      round.tick(replyAt + REPLY_MS);
+      expect(round.state.finished).toBe(true);
+
+      rejected(round.undo(replyAt + REPLY_MS + 5_000), "NOTHING_TO_UNDO");
+      expect(round.state.finished).toBe(true);
+    });
+
+    it("a phone replaying the log agrees", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      round.tick(endAt);
+      ok(round.undo(endAt + 5_000));
+      ok(round.start("opp-1st", endAt + 10_000));
+      ok(round.undo(endAt + 15_000));
+      rejected(round.undo(endAt + 16_000), "NOTHING_TO_UNDO");
+
+      let phone = createReplica();
+      for (const event of round.log) phone = receive(phone, event);
+      expect(phone.state).toEqual(round.state);
+      expect(replay(round.log)).toEqual(round.state);
+    });
   });
 
   it("Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.", () => {
