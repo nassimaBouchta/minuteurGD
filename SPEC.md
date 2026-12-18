@@ -73,7 +73,7 @@ A change keeps the round’s structure: the same speech ids in the same order, e
 
 In interactive mode, the pool of the team that is speaking cannot change until that speech ends, even while it is paused. Any other pool change must leave the pool above what its team has already used, as long as the team still has a speech to give (one that has not started and is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`.
 
-A settings change never skips a speech or finishes the round on its own. Only a speech that ends at 0:00 with its team’s pool used up skips speeches, and only that team’s remaining ones (see Interactive mode). A settings change can bring a skipped speech back when its team’s pool grows. An undo can replay a pool change against an earlier state, even into a speech of that team that is running again; that speech keeps the pool it started with. If this leaves a team’s pool used up while it still has a speech to give, nothing is skipped, not even when a speech ends before 0:00: the team’s next speech waits, showing 0:00, until the admin raises the pool; started anyway, it ends at once.
+A settings change never skips a speech or finishes the round on its own. Only a speech that ends at 0:00 with its team’s pool used up skips speeches, and only that team’s remaining ones (see Interactive mode). A settings change can bring a skipped speech back when its team’s pool grows. An undo can replay a pool change against an earlier state, even into a speech of that team that is running again; that speech keeps the pool it started with. If this leaves a team’s pool used up while it still has a speech to give, nothing is skipped, not even when a speech ends before 0:00: the team’s next speech waits, showing 0:00, until the admin raises the pool. Until then, its Start is rejected with `POOL_EMPTY`, from the speaker and from the admin, and the Start button is disabled with that reason.
 
 The time mode can be changed only until the first speech starts (a Start that is undone does not count). After that, a change of mode is rejected with `INVALID_COMMAND`; every other setting can still change.
 
@@ -458,6 +458,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
 | `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure, changes the speaking team’s pool, empties a pool with a speech still to give, or changes the time mode after the first speech has started (see Debate setup) |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
+| `POOL_EMPTY` | Start on a speech whose team’s pool is used up (interactive mode; only an undo can leave a pool so, see Debate setup) |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
 
@@ -468,7 +469,7 @@ When several codes apply, the authority returns the first in this order:
 3. `NOT_ADMIN` for an admin-only command from a debater.
 4. `BAD_TOKEN`.
 5. `ROUND_FINISHED` once the round is finished, except for `UNDO` and closing the round.
-6. The command’s own checks. These first check that a speech is running and that the sender may act in it (`NOT_RUNNING`, `NOT_SPEAKER`, `NOT_OPPONENT`, and `INVALID_COMMAND` for a wrong speech or asker). Then `PAUSED` comes before `QUESTION_ACTIVE`: while the admin pauses, a request, an answer or the speaker’s Done from someone allowed to send it gets `PAUSED`, even during question time.
+6. The command’s own checks. These first check that a speech is running and that the sender may act in it (`NOT_RUNNING`, `NOT_SPEAKER`, `NOT_OPPONENT`, and `INVALID_COMMAND` for a wrong speech or asker). Then `PAUSED` comes before `QUESTION_ACTIVE`: while the admin pauses, a request, an answer or the speaker’s Done from someone allowed to send it gets `PAUSED`, even during question time. For Start, `POOL_EMPTY` comes last: after `INVALID_COMMAND` (a speech is running, or it is not the next speech) and `NOT_SPEAKER`.
 
 ## System architecture
 
@@ -581,7 +582,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 
 1. **Setup:** round language, team names, speakers and roles, time mode, all timing settings, POI flag per speech.
 2. **Lobby:** the QR code, the list of speakers with claimed or unclaimed status, a button to release a claim, a Start round button. Start round only switches the admin screen to live control; it is not an event.
-3. **Live control:** current speech, big clock, phase, all popups, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log.
+3. **Live control:** current speech, big clock, phase, all popups, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
 
 ### Join (debater, after scanning)
 
@@ -592,7 +593,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - Big time left, current phase, and when safe time or question time ends.
 - Popup list, one row per opponent, oldest request first: name, status (pending or later), and the buttons Accept, Later, Decline (no Later on a popup that is already later). Buttons are disabled during question time and while paused.
 - During question time: who is asking and the question countdown.
-- Start button before the speech, Done button during it. Done is disabled during question time and while paused.
+- Start button before the speech, Done button during it. Start is enabled only when `canStart` is true; when the team’s pool is used up, it is disabled and shows why (`POOL_EMPTY`). Done is disabled during question time and while paused.
 
 ### Debater, while an opponent speaks
 
@@ -750,6 +751,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
 - [ ] A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.
 - [ ] A speech that ends before 0:00 never skips speeches, even when an undo has left a team’s pool used up: that team’s next speech waits at 0:00 until the admin raises the pool.
+- [ ] Start on a speech whose team’s pool is used up is rejected with `POOL_EMPTY`, and `canStart` gives that reason, until the admin raises the pool.
 
 ### Admin and sync
 

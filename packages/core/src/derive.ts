@@ -5,6 +5,7 @@ import { automaticBody, nextAutomatic } from "./automatic.ts";
 import { apply } from "./reducer.ts";
 import {
   countdownMs as countdownLeft,
+  poolEmpty,
   slotAvailableMs,
   slotOf,
   speechRemainingMs,
@@ -161,6 +162,21 @@ export function canAnswer(state: RoundState, now: number, askerId?: string, answ
   const popup = speech.popups[askerId];
   if (popup === undefined) return no("NO_SUCH_POPUP");
   if (answer === "later" && popup.status === "later") return no("INVALID_COMMAND");
+  return OK;
+}
+
+/**
+ * Whether the next speech can start now, or why not: INVALID_COMMAND when a
+ * speech is running or none is left, then POOL_EMPTY when its team's pool is
+ * used up (interactive mode; only an undo can leave a pool so, and the admin
+ * raises it to go on). The authority checks the speech id and the sender
+ * (NOT_SPEAKER) before this.
+ */
+export function canStart(state: RoundState, now: number): Check {
+  const s = settle(state, now);
+  const slot = slotOf(s);
+  if (s.config === null || s.speech !== null || slot === null) return no("INVALID_COMMAND");
+  if (poolEmpty(s.config, s.poolUsedMs, slot.team)) return no("POOL_EMPTY");
   return OK;
 }
 

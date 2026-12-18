@@ -1,6 +1,6 @@
 // SPEC.md "Acceptance tests" › Interactive mode. Each team has a 28:00 pool.
 import { describe, expect, it } from "vitest";
-import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs, replay, SLOT_IDS } from "../src/index.ts";
+import { AUTO, canStart, currentSlot, phase, poolRemainingMs, remainingMs, replay, SLOT_IDS } from "../src/index.ts";
 import type { DebateConfig } from "../src/index.ts";
 import { createRound, ok, playSpeeches, POOL_MS, rejected, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
 import type { Round } from "./helpers.ts";
@@ -213,6 +213,47 @@ describe("Interactive mode", () => {
       const { round } = propEmptiesItsPool();
       expect(round.state.skipped).toEqual(["prop-2nd", "prop-3rd", "prop-reply"]);
       expect(currentSlot(round.state)?.id).toBe("opp-1st");
+    });
+  });
+
+  describe("Start on a speech whose team’s pool is used up is rejected with `POOL_EMPTY`, and `canStart` gives that reason, until the admin raises the pool.", () => {
+    const withPools = (prop: number, opp: number): DebateConfig => ({ ...testConfig({ timeMode: "interactive" }), teamPoolMs: { prop, opp } });
+
+    /** An undo leaves the Proposition with 7:00 used of a 6:00 pool; prop-2nd (prop-2) is next. */
+    function propPoolUsedUp(): { round: Round; t: number } {
+      const round = createRound({ timeMode: "interactive" });
+      expect(canStart(round.state, T0)).toEqual({ ok: true });
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + 300_000));
+      ok(round.admin({ type: "UPDATE_CONFIG", config: withPools(360_000, POOL_MS) }, T0 + 310_000));
+      ok(round.undo(T0 + 320_000));
+      ok(round.done(T0 + 420_000));
+      const t = playSpeeches(round, ["opp-1st"], T0 + 430_000);
+      expect(currentSlot(round.state)?.id).toBe("prop-2nd");
+      expect(remainingMs(round.state, t)).toBe(0);
+      return { round, t };
+    }
+
+    it("both the speaker's Start and the admin's are rejected, and raising the pool lets the speech start", () => {
+      const { round, t } = propPoolUsedUp();
+      expect(canStart(round.state, t)).toEqual({ ok: false, reason: "POOL_EMPTY" });
+      const version = round.state.version;
+      rejected(round.start("prop-2nd", t), "POOL_EMPTY");
+      rejected(round.adminStart("prop-2nd", t + 1_000), "POOL_EMPTY");
+      expect(round.state.version).toBe(version);
+      expect(round.tick(t + 60_000).events).toEqual([]); // it waits: nothing ends or skips it
+
+      ok(round.admin({ type: "UPDATE_CONFIG", config: withPools(POOL_MS, POOL_MS) }, t + 70_000));
+      expect(canStart(round.state, t + 70_000)).toEqual({ ok: true });
+      ok(round.start("prop-2nd", t + 80_000));
+      expect(remainingMs(round.state, t + 80_000)).toBe(POOL_MS - 420_000);
+    });
+
+    it("a wrong speech gets INVALID_COMMAND and another debater gets NOT_SPEAKER before POOL_EMPTY", () => {
+      const { round, t } = propPoolUsedUp();
+      rejected(round.adminStart("prop-3rd", t), "INVALID_COMMAND");
+      rejected(round.debater("prop-1", { type: "START_SPEECH", slotId: "prop-2nd" }, t), "NOT_SPEAKER");
+      rejected(round.start("prop-2nd", t), "POOL_EMPTY");
     });
   });
 

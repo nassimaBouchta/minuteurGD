@@ -146,6 +146,7 @@ export type RejectionReason =
   | "BAD_TOKEN"
   | "INVALID_COMMAND"
   | "NOTHING_TO_UNDO"
+  | "POOL_EMPTY"
   | "ROUND_FINISHED"
   | "AUTHORITY_OFFLINE";
 

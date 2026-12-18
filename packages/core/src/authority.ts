@@ -3,7 +3,7 @@
 // timer and storage, and passes `now` in.
 import { ADMIN, AUTO, validateConfig } from "./config.ts";
 import { automaticBody, nextAutomatic } from "./automatic.ts";
-import { canAnswer, canRequest } from "./derive.ts";
+import { canAnswer, canRequest, canStart } from "./derive.ts";
 import { apply, canUndo, initialState, replay } from "./reducer.ts";
 import { parseCommandRequest } from "./schemas.ts";
 import { SIDES, slotOf, teamOf } from "./timing.ts";
@@ -179,10 +179,13 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
       if (state.claims[command.speakerId] === undefined) return reject("INVALID_COMMAND");
       return accept({ type: "CLAIM_RELEASED", speakerId: command.speakerId });
 
-    case "START_SPEECH":
+    case "START_SPEECH": {
       if (speech !== null || slot === null || slot.id !== command.slotId) return reject("INVALID_COMMAND");
       if (!isAdmin && from.speakerId !== slot.speakerId) return reject("NOT_SPEAKER");
+      const check = canStart(state, now);
+      if (!check.ok) return reject(check.reason);
       return accept({ type: "SPEECH_STARTED", slotId: slot.id });
+    }
 
     case "END_SPEECH":
       if (speech === null || slot === null) return reject("NOT_RUNNING");
