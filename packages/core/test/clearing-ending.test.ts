@@ -138,7 +138,7 @@ describe("Clearing and ending", () => {
     });
   });
 
-  it("After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech.", () => {
+  it("After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech after a tapped Done or admin end.", () => {
     const round = createRound();
     const replyAt = startSlot(round, "prop-reply", T0);
     ok(round.done(replyAt + 60_000));

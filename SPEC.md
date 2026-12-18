@@ -41,7 +41,7 @@ The admin sets up the round before it starts (names, teams, roles, timings). The
 | Closing protected time | The last part of a speech (individual mode) or of a team’s pool (interactive mode) when no POI may be requested and all popups are cleared. Admin sets the length (default 30 s). |
 | Open time | The part of a speech between opening and closing protected time. |
 | Safe time | A cooldown after a POI response or after a POI question ends. New requests are blocked; answering existing popups is still allowed. Withdrawing a request does not start it. |
-| Question time | The window (for example 15 s) in which an accepted opponent asks their question. The speaker’s clock is paused. It always runs its full length. |
+| Question time | The window (for example 15 s) in which an accepted opponent asks their question. The speaker’s clock is paused. It always runs its full length; only the admin can cut it short. |
 | Paused | The admin has stopped the speech for an interruption. Everything freezes: the speaking clock, question time and safe time. |
 | Individual mode | Each speaker has their own speech duration. |
 | Interactive mode | Each team has one shared time pool that its speakers draw from. |
@@ -69,7 +69,7 @@ A debater is Speaker during their own speech and Opponent during the other team�
 
 The admin fills in every value below before the round starts, and can change any of them later (`CONFIG_UPDATED`, admin only). Name changes show at once. Timing and POI changes apply only to speeches that have not started yet: a running speech keeps the settings it started with.
 
-A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team; and the same speaker for every speech that has started, ended or been skipped. So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
+A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team, in the same order; and the same speaker for the running speech and every speech before it in the order (between speeches, every speech before the next one). So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
 
 In interactive mode, a change to a team’s pool must leave it above what the team has already used, counting the running speech so far, as long as the team still has a speech to give (one after the current position that is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`. So a settings change cannot skip a team’s remaining speeches, or finish the round, on its own.
 
@@ -109,7 +109,7 @@ The order is fixed in v1. Lengths and the POI flag per speech are editable. In i
 | Team pool | 28:00 | Per team, interactive mode only. The default covers the team’s three speeches and its reply (3 × 8:00 + 4:00) |
 | Opening protected time | 60 s | The first part of each speech (individual) or of the team’s pool (interactive), counted in speaking time |
 | Closing protected time | 30 s | The last part of each speech (individual) or of the team’s pool (interactive) |
-| Question time | 15 s | Length of an accepted POI; always runs in full |
+| Question time | 15 s | Length of an accepted POI; always runs in full, unless the admin ends the speech or undoes the Accept |
 | Safe time | 15 s | Set by admin. Cooldown after a POI response or after question time ends. The default `DEFAULT_SAFE_MS = 15_000` is a placeholder until a final default is chosen |
 
 ### Config shape
@@ -235,7 +235,7 @@ Popups are listed oldest request first. A request that replaces a popup counts a
 
 ### Question time
 
-- Lasts the configured question time (for example 15 s), counted down on every device. It always runs its full length: nobody can end it early.
+- Lasts the configured question time (for example 15 s), counted down on every device. It always runs its full length. Only the admin can cut it short, by ending the speech or undoing the Accept.
 - The speaker’s clock is paused and resumes automatically when question time ends.
 - No new requests, no accepts and no Done during question time. The speaker’s Done is rejected with `QUESTION_ACTIVE`; only the admin can end the speech.
 - It freezes while the admin pauses and continues from where it stopped on resume.
@@ -291,7 +291,7 @@ interface RoundState {
   poolUsedMs: { prop: number; opp: number }; // interactive mode
   skipped: string[];                     // speech ids skipped (empty pool)
   claims: Record<string, string>;        // speakerId -> public device id, never the claim token
-  finished: boolean;                     // every speech ended or skipped; undo can still reopen it
+  finished: boolean;                     // every speech ended or skipped; undo can reopen it after a tapped end
   closed: boolean;                       // ROUND_CLOSED: every copy of the log is being deleted
 }
 
@@ -731,7 +731,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Ending a speech clears all popups.
 - [ ] While paused, the admin can end the speech; the speaker’s Done is rejected with `PAUSED`.
 - [ ] During question time, the speaker’s Done is rejected with `QUESTION_ACTIVE`; the admin can still end the speech.
-- [ ] After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech.
+- [ ] After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech after a tapped Done or admin end.
 - [ ] Commands after the round is finished are rejected with `ROUND_FINISHED`, except `UNDO` and closing the round.
 
 ### Interactive mode

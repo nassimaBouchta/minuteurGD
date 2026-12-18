@@ -241,8 +241,9 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
 
 /**
  * A config change keeps the round's structure: the same speech ids in the
- * same order, the same speaker ids, and the same speaker for every speech
- * that has started or ended.
+ * same order, each for the same team; the same speaker ids on each team, in
+ * the same order; and the same speaker for the running speech and every
+ * speech before it (between speeches, every speech before the next one).
  */
 function compatible(state: RoundState, current: DebateConfig, next: DebateConfig): boolean {
   if (next.speeches.length !== current.speeches.length) return false;

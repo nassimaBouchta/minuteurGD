@@ -243,6 +243,20 @@ describe("Admin and sync", () => {
       rejected(round.undo(endAt + 16_000), "NOTHING_TO_UNDO");
     });
 
+    it("a speech reopened by undoing its Done is running again, so its Start can be undone", () => {
+      const round = createRound();
+      const started = lastEvent(ok(round.start("prop-1st", T0)));
+      const done = lastEvent(ok(round.done(endAt - 180_000))); // 3:00 left
+      ok(round.undo(endAt - 170_000));
+      expect(speechOf(round.state).slotId).toBe("prop-1st"); // running again
+
+      expect(canUndo(round.log)).toBe(true);
+      ok(round.undo(endAt - 160_000));
+      expect([...cancelledVersions(round.log)].sort((a, b) => a - b)).toEqual([started.version, done.version]);
+      expect(round.state.speech).toBeNull();
+      expect(currentSlot(round.state)?.id).toBe("prop-1st");
+    });
+
     it("an action tapped during the ended speech can still be undone; the speech then ends again at 0:00", () => {
       const round = createRound();
       ok(round.start("prop-1st", T0));
@@ -324,6 +338,17 @@ describe("Admin and sync", () => {
     rejected(round.admin({ type: "UPDATE_CONFIG", config: secondReplies }, replyAt + 1_000), "INVALID_COMMAND");
     const propSecond = testConfig({ prop: { name: "Proposition", speakers: ["Sara", "Nadia", "Omar"], replySpeaker: 2 } });
     ok(round.admin({ type: "UPDATE_CONFIG", config: propSecond }, replyAt + 2_000));
+    expect(round.state.config).toEqual(propSecond);
+
+    // A speech that has ended keeps its speaker too.
+    ok(round.done(replyAt + 60_000));
+    expect(currentSlot(round.state)?.id).toBe("prop-reply");
+    const bothSecond = testConfig({
+      prop: { name: "Proposition", speakers: ["Sara", "Nadia", "Omar"], replySpeaker: 2 },
+      opp: { name: "Opposition", speakers: ["Ali", "Lina", "Karim"], replySpeaker: 2 },
+    });
+    expect(validateConfig(bothSecond)).toEqual([]);
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: bothSecond }, replyAt + 70_000), "INVALID_COMMAND");
     expect(round.state.config).toEqual(propSecond);
   });
 

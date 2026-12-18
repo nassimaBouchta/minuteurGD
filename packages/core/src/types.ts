@@ -106,7 +106,7 @@ export interface RoundState {
   skipped: string[];
   /** speakerId -> public device id. Never the claim token. */
   claims: Record<string, string>;
-  /** Every speech ended or skipped. Undo can still reopen the round. */
+  /** Every speech ended or skipped. Undo can reopen the round if the last speech ended by a tapped Done or admin end. */
   finished: boolean;
   /** ROUND_CLOSED: every copy of the log is being deleted. */
   closed: boolean;
