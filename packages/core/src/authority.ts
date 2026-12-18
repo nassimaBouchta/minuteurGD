@@ -142,6 +142,7 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
   }
   const by: Actor = isAdmin ? ADMIN : from.speakerId;
   const accept = (body: EventBody): Decision => ({ ok: true, body, by });
+  if (state.finished && command.type !== "UNDO" && command.type !== "CLOSE_ROUND") return reject("ROUND_FINISHED");
 
   if (command.type === "CREATE_ROUND") {
     if (state.config !== null || validateConfig(command.config).length > 0) return reject("INVALID_COMMAND");
@@ -149,7 +150,6 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
   }
   const config = state.config;
   if (config === null) return reject("INVALID_COMMAND");
-  if (state.finished && command.type !== "UNDO" && command.type !== "CLOSE_ROUND") return reject("ROUND_FINISHED");
 
   const speech = state.speech;
   const slot = slotOf(state);

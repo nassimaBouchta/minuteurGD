@@ -538,10 +538,13 @@ describe("Admin and sync", () => {
     it("after the round is finished", () => {
       const round = createRound();
       const replyAt = startSlot(round, "prop-reply", T0);
+      // Before the round is finished, a second CREATE_ROUND fails the command's own check.
+      rejected(round.admin({ type: "CREATE_ROUND", config: testConfig() }, replyAt + 1_000), "INVALID_COMMAND");
       ok(round.done(replyAt + 60_000));
       expect(round.state.finished).toBe(true);
       const t = replyAt + 70_000;
 
+      rejected(round.admin({ type: "CREATE_ROUND", config: testConfig() }, t), "ROUND_FINISHED");
       rejected(round.debater("opp-1", malformed, t), "INVALID_COMMAND");
       rejected(round.debater("opp-1", { type: "UNDO" }, t, "wrong-token"), "NOT_ADMIN"); // NOT_ADMIN before BAD_TOKEN
       rejected(round.debater("opp-1", { type: "UNDO" }, t), "NOT_ADMIN");
