@@ -327,6 +327,32 @@ describe("Admin and sync", () => {
     expect(round.state.config).toEqual(propSecond);
   });
 
+  it("Changing the time mode after the first speech has started is rejected with `INVALID_COMMAND`.", () => {
+    const round = createRound();
+    const interactive = testConfig({ timeMode: "interactive" });
+    const update = (config: DebateConfig, now: number) => round.admin({ type: "UPDATE_CONFIG", config }, now);
+
+    // Before the first speech, the mode can change, and change back.
+    ok(update(interactive, SETUP_AT + 30_000));
+    ok(update(testConfig(), SETUP_AT + 31_000));
+
+    // A Start that is undone does not lock it.
+    ok(round.start("prop-1st", T0));
+    ok(round.undo(T0 + 1_000));
+    ok(update(interactive, T0 + 2_000));
+    ok(update(testConfig(), T0 + 3_000));
+
+    ok(round.start("prop-1st", T0 + 10_000));
+    rejected(update(interactive, T0 + 11_000), "INVALID_COMMAND"); // during the first speech
+    ok(round.done(T0 + 100_000));
+    rejected(update(interactive, T0 + 110_000), "INVALID_COMMAND"); // between speeches
+    expect(round.state.config?.timeMode).toBe("individual");
+
+    // Every other setting can still change.
+    ok(update(testConfig({ safeMs: 20_000 }), T0 + 120_000));
+    expect(round.state.config?.safeMs).toBe(20_000);
+  });
+
   it("Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.", () => {
     const round = createRound();
     ok(round.start("prop-1st", T0));

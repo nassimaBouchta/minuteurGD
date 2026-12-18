@@ -159,7 +159,8 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
       if (
         validateConfig(command.config).length > 0 ||
         !compatible(state, config, command.config) ||
-        !keepsPools(state, config, command.config, now)
+        !keepsPools(state, config, command.config, now) ||
+        (anySpeechStarted(state) && command.config.timeMode !== config.timeMode)
       ) {
         return reject("INVALID_COMMAND");
       }
@@ -257,6 +258,11 @@ function compatible(state: RoundState, current: DebateConfig, next: DebateConfig
     return a.length === b.length && a.every((id, i) => id === b[i]);
   });
   return sameSlots && sameSpeakers;
+}
+
+/** Whether a speech is running or the round has moved past the first speech. The time mode is locked from then on. */
+function anySpeechStarted(state: RoundState): boolean {
+  return state.speech !== null || state.speechIndex > 0;
 }
 
 /**
