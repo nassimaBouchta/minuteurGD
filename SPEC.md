@@ -169,7 +169,7 @@ Both modes use the same speech order; they differ only in where a speaker’s ti
 The speaker starts and ends their own speech; the admin can override every step.
 
 1. **Waiting.** The next speech in the order is shown on every device. Only that speech’s speaker (or the admin) can start it.
-2. **Running, opening protected.** The speaker taps Start. The clock runs. No POI requests are accepted. In interactive mode this step applies only while the team’s pool is still inside its opening protected time; otherwise the speech starts in open time.
+2. **Running, opening protected.** The speaker taps Start. The clock runs. No POI requests are accepted. In interactive mode this step applies only while the team’s pool is still inside its opening protected time; otherwise the speech starts in open time. With opening protected time set to 0, speeches start in open time in either mode. A speech that starts with the closing protected length or less left starts straight in closing protected time.
 3. **Running, open.** Opening protected time has passed. POI requests are allowed, subject to the POI rules.
 4. **Running, closing protected.** Time left is at or below the closing protected length. All popups (pending and later) are cleared and no new requests are accepted.
 5. **Ended.** The speaker taps Done, the admin ends the speech, or time reaches 0:00 (automatic end, no grace). All popups are cleared. The round moves to the next speech that still has a speaker who can speak.
@@ -345,8 +345,9 @@ stateDiagram-v2
         state entry <<choice>>
         [*] --> entry
         entry --> NoPOIs: [POIs not allowed in this speech]
+        entry --> ClosingProtected: [time left at or below closing protected]
         entry --> OpeningProtected: [opening protected time not used up]
-        entry --> Free: [interactive mode, pool's opening time already used]
+        entry --> Free: [opening protected time used up or set to 0]
 
         OpeningProtected --> Free: opening time over
         OpeningProtected --> ClosingProtected: closing time reached first (short time left)
@@ -369,6 +370,8 @@ stateDiagram-v2
         In Question, the speaker's Done is rejected with QUESTION_ACTIVE.
     end note
 ```
+
+At Start, when several entry guards hold, NoPOIs wins, then ClosingProtected: closing protected time wins over opening protected time. So a speech that starts with the closing protected length or less left goes straight to ClosingProtected. Free at entry happens in interactive mode once the pool’s opening protected time is used, and in either mode when opening protected time is set to 0.
 
 Free and Safe together are open time, so “accept” leaves from either: the speaker can accept during safe time. Closing protected can start from Free or Safe, or straight from opening protected when little time is left, but never during a question, because the speaking clock is paused then. Pause keeps the exact inner state, so resuming returns to the state the speech was in, and question time and safe time continue where they stopped. The admin can also end a paused speech. Done ends the speech from any inner state except Question: question time always runs its full length, so only the admin can end the speech then.
 

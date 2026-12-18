@@ -241,17 +241,49 @@ describe("Speech state diagram", () => {
     rejected(round.request("opp-1", T0), "PROTECTED_TIME");
   });
 
-  it("speech: entry --> Free: [interactive mode, pool's opening time already used]", () => {
-    const round = createRound({ timeMode: "interactive" });
-    ok(round.start("prop-1st", T0));
-    ok(round.done(T0 + 100_000)); // 1:40 of the Proposition pool used
-    playSpeeches(round, ["opp-1st"], T0 + 110_000);
+  describe("speech: entry --> ClosingProtected: [time left at or below closing protected]", () => {
+    it("individual mode: a speech no longer than closing protected time", () => {
+      const round = createRound({ speechMs: CLOSING_MS });
+      ok(round.start("prop-1st", T0));
+      expect(phase(round.state, T0)).toEqual({ phase: "closingProtected", safe: false, paused: false });
+      rejected(round.request("opp-1", T0), "PROTECTED_TIME");
+    });
 
-    const startAt = T0 + 130_000;
-    ok(round.start("prop-2nd", startAt));
-    expect(remainingMs(round.state, startAt)).toBe(POOL_MS - 100_000);
-    expect(phase(round.state, startAt)).toEqual({ phase: "open", safe: false, paused: false });
-    ok(round.request("opp-1", startAt));
+    it("interactive mode: a speaker who starts with 0:30 of the pool left, inside the pool's opening protected time", () => {
+      // Closing protected time wins: the pool's opening protected time is not used up, but only 0:30 is left.
+      const round = createRound({ timeMode: "interactive", teamPoolMs: OPENING_MS });
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + OPENING_MS - CLOSING_MS)); // 0:30 of the Proposition pool used, 0:30 left
+      playSpeeches(round, ["opp-1st"], T0 + 40_000);
+
+      const startAt = T0 + 60_000;
+      ok(round.start("prop-2nd", startAt));
+      expect(remainingMs(round.state, startAt)).toBe(CLOSING_MS);
+      expect(phase(round.state, startAt)).toEqual({ phase: "closingProtected", safe: false, paused: false });
+      rejected(round.request("opp-1", startAt), "PROTECTED_TIME");
+    });
+  });
+
+  describe("speech: entry --> Free: [opening protected time used up or set to 0]", () => {
+    it("interactive mode: the pool's opening protected time is used up", () => {
+      const round = createRound({ timeMode: "interactive" });
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + 100_000)); // 1:40 of the Proposition pool used
+      playSpeeches(round, ["opp-1st"], T0 + 110_000);
+
+      const startAt = T0 + 130_000;
+      ok(round.start("prop-2nd", startAt));
+      expect(remainingMs(round.state, startAt)).toBe(POOL_MS - 100_000);
+      expect(phase(round.state, startAt)).toEqual({ phase: "open", safe: false, paused: false });
+      ok(round.request("opp-1", startAt));
+    });
+
+    it("individual mode: opening protected time set to 0", () => {
+      const round = createRound({ openingProtectedMs: 0 });
+      ok(round.start("prop-1st", T0));
+      expect(phase(round.state, T0)).toEqual({ phase: "open", safe: false, paused: false });
+      ok(round.request("opp-1", T0));
+    });
   });
 
   it("speech: OpeningProtected --> Free: opening time over", () => {
