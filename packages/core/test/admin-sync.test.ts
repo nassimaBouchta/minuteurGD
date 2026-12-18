@@ -327,10 +327,20 @@ describe("Admin and sync", () => {
       teams: { ...config.teams, opp: { ...config.teams.opp, speakers: config.teams.opp.speakers.map((s) => (s.id === "opp-3" ? { ...s, id: "opp-9" } : s)) } },
       speeches: config.speeches.map((s) => (s.speakerId === "opp-3" ? { ...s, speakerId: "opp-9" } : s)),
     };
+    // Same ids, different order: prop-1 and prop-2 swap places, with matching speeches.
+    const [first, second, third] = config.teams.prop.speakers;
+    const swapId = (id: string) => (id === "prop-1" ? "prop-2" : id === "prop-2" ? "prop-1" : id);
+    const reordered: DebateConfig = {
+      ...config,
+      teams: { ...config.teams, prop: { ...config.teams.prop, speakers: [second!, first!, third!] } },
+      speeches: config.speeches.map((s) => ({ ...s, speakerId: swapId(s.speakerId) })),
+    };
     expect(validateConfig(renamedSlot)).toEqual([]);
     expect(validateConfig(renamedSpeaker)).toEqual([]);
+    expect(validateConfig(reordered)).toEqual([]);
     rejected(round.admin({ type: "UPDATE_CONFIG", config: renamedSlot }, SETUP_AT + 30_000), "INVALID_COMMAND");
     rejected(round.admin({ type: "UPDATE_CONFIG", config: renamedSpeaker }, SETUP_AT + 30_000), "INVALID_COMMAND");
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: reordered }, SETUP_AT + 30_000), "INVALID_COMMAND");
 
     // A reply speaker can change until that reply starts.
     const replyAt = startSlot(round, "opp-reply", T0);

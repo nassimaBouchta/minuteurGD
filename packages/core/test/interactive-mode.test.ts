@@ -180,6 +180,10 @@ describe("Interactive mode", () => {
       const t = T0 + 300_000; // 5:00 of the Proposition pool used
       rejected(update(round, pools(300_000), t), "INVALID_COMMAND");
       ok(update(round, pools(300_001), t));
+
+      // It counts toward the speaking team only: the Opposition has used nothing.
+      const oppPool: DebateConfig = { ...testConfig({ timeMode: "interactive" }), teamPoolMs: { prop: 300_001, opp: 240_000 } };
+      ok(update(round, oppPool, t + 1_000));
     });
 
     it("a team with no speech left to give is not checked", () => {

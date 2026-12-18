@@ -155,6 +155,16 @@ describe("Clearing and ending", () => {
     expect(phase(round.state, replyAt + 70_000).phase).toBe("noPois");
     // As if Done was never tapped: the reply has been running since it started.
     expect(remainingMs(round.state, replyAt + 70_000)).toBe(REPLY_MS - 70_000);
+
+    // The same after an admin end.
+    const other = createRound();
+    const otherReplyAt = startSlot(other, "prop-reply", T0);
+    ok(other.adminEnd(otherReplyAt + 60_000));
+    expect(other.state.finished).toBe(true);
+    ok(other.undo(otherReplyAt + 70_000));
+    expect(other.state.finished).toBe(false);
+    expect(speechOf(other.state).slotId).toBe("prop-reply");
+    expect(remainingMs(other.state, otherReplyAt + 70_000)).toBe(REPLY_MS - 70_000);
   });
 
   it("Commands after the round is finished are rejected with `ROUND_FINISHED`, except `UNDO` and closing the round.", () => {
