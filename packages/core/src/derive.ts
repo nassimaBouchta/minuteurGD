@@ -70,8 +70,7 @@ export function remainingMs(state: RoundState, now: number): number {
 /**
  * What remains of a team's pool, including the running speech's use. Null in
  * individual mode. For the team that is speaking, this is the speaker's own
- * clock: the running speech keeps the pool size it started with, even if the
- * admin changes the pool meanwhile.
+ * clock; that team's pool cannot change until the speech ends.
  */
 export function poolRemainingMs(state: RoundState, team: TeamSide, now: number): number | null {
   const s = settle(state, now);
