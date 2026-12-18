@@ -107,11 +107,19 @@ function endSpeech(state: RoundState, config: DebateConfig, at: number): RoundSt
   return advance({ ...ended, skipped: markSkipped(ended, config, from) }, from);
 }
 
+/**
+ * A settings change can bring back a skipped speech whose team's pool is no
+ * longer empty, but never skips one: only a speech end skips speeches. This
+ * holds when an undo replays the change against an earlier state, too.
+ */
 function updateConfig(state: RoundState, config: DebateConfig): RoundState {
   const updated: RoundState = { ...state, config };
   if (state.finished) return updated;
   const from = state.speech === null ? state.speechIndex : state.speechIndex + 1;
-  const next: RoundState = { ...updated, skipped: markSkipped(updated, config, from) };
+  const skipped = config.speeches
+    .filter((slot, i) => state.skipped.includes(slot.id) && (i < from || poolEmpty(config, state.poolUsedMs, slot.team)))
+    .map((slot) => slot.id);
+  const next: RoundState = { ...updated, skipped };
   return next.speech === null ? advance(next, next.speechIndex) : next;
 }
 

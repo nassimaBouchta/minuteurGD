@@ -71,7 +71,9 @@ The admin fills in every value below before the round starts, and can change any
 
 A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team, in the same order; and the same speaker for the running speech and every speech before it in the order (between speeches, every speech before the next one). So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
 
-In interactive mode, a change to a team’s pool must leave it above what the team has already used, counting the running speech so far, as long as the team still has a speech to give (one after the current position that is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`. So a settings change cannot skip a team’s remaining speeches, or finish the round, on its own.
+In interactive mode, a change to a team’s pool must leave it above what the team has already used, counting the running speech so far, as long as the team still has a speech to give (one that has not started and is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`.
+
+A settings change never skips a speech or finishes the round on its own; only a speech end skips speeches. It can bring a skipped speech back when its team’s pool grows. This holds even when an undo replays the change against an earlier state: if that leaves a team’s next speech with an empty pool, the speech is not skipped. It waits, showing 0:00, until the admin raises the pool; started anyway, it ends at once.
 
 The time mode can be changed only until the first speech starts. After that, a change of mode is rejected with `INVALID_COMMAND`; every other setting can still change.
 
@@ -744,6 +746,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Closing protected time is the last 30 s of the team’s pool.
 - [ ] The reply speech draws from the team pool and has POIs off by default.
 - [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
+- [ ] A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.
 
 ### Admin and sync
 

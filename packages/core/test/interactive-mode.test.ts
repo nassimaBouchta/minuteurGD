@@ -1,6 +1,6 @@
 // SPEC.md "Acceptance tests" › Interactive mode. Each team has a 28:00 pool.
 import { describe, expect, it } from "vitest";
-import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs, SLOT_IDS } from "../src/index.ts";
+import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs, replay, SLOT_IDS } from "../src/index.ts";
 import type { DebateConfig } from "../src/index.ts";
 import { createRound, ok, playSpeeches, POOL_MS, rejected, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
 import type { Round } from "./helpers.ts";
@@ -186,6 +186,54 @@ describe("Interactive mode", () => {
       const { round, endAt } = propEmptiesItsPool(); // the Proposition's other speeches are skipped
       ok(update(round, pools(POOL_MS - 60_000), endAt + 5_000));
       expect(round.state.skipped).toEqual(["prop-2nd", "prop-3rd", "prop-reply"]);
+    });
+
+    describe("A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.", () => {
+      it("an undo cannot turn an accepted change into a skip that finishes the round", () => {
+        // Six 10 s speeches: each team has used 0:30. The Opposition reply then runs to 0:00.
+        const round = createRound({ timeMode: "interactive" });
+        const oppReplyAt = playSpeeches(round, SLOT_IDS.slice(0, 6), T0);
+        ok(round.start("opp-reply", oppReplyAt));
+        const propReplyAt = oppReplyAt + POOL_MS; // the Opposition pool ran out 30 s before this
+        round.tick(propReplyAt);
+        expect(currentSlot(round.state)?.id).toBe("prop-reply");
+
+        // During its last speech, the Proposition has no speech left to give, so its pool is not checked.
+        ok(round.start("prop-reply", propReplyAt));
+        ok(update(round, pools(30_000), propReplyAt + 10_000)); // what the Proposition used before the reply
+        ok(round.undo(propReplyAt + 20_000)); // cancels the reply's Start: the change now applies before the reply
+
+        expect(round.state.finished).toBe(false);
+        expect(round.state.skipped).toEqual([]);
+        expect(currentSlot(round.state)?.id).toBe("prop-reply");
+        expect(remainingMs(round.state, propReplyAt + 20_000)).toBe(0); // no pool left: it waits, showing 0:00
+        rejected(round.undo(propReplyAt + 25_000), "NOTHING_TO_UNDO"); // the Opposition reply ended at 0:00
+
+        // Raising the pool brings the reply back.
+        ok(update(round, pools(POOL_MS), propReplyAt + 30_000));
+        ok(round.start("prop-reply", propReplyAt + 40_000));
+        expect(remainingMs(round.state, propReplyAt + 40_000)).toBe(POOL_MS - 30_000);
+        expect(replay(round.log)).toEqual(round.state);
+      });
+
+      it("an undo cannot turn an accepted change into a skip behind the current position", () => {
+        const round = createRound({ timeMode: "interactive" });
+        const oppReplyAt = playSpeeches(round, SLOT_IDS.slice(0, 6), T0); // each team has used 0:30
+        ok(round.start("opp-reply", oppReplyAt));
+        ok(round.done(oppReplyAt + 10_000)); // the Opposition has used 0:40 and has no speech left
+        const oppPool = (opp: number): DebateConfig => ({ ...testConfig({ timeMode: "interactive" }), teamPoolMs: { prop: POOL_MS, opp } });
+        ok(update(round, oppPool(20_000), oppReplyAt + 20_000));
+        ok(round.undo(oppReplyAt + 30_000)); // cancels the Done: the reply runs again
+        ok(round.undo(oppReplyAt + 40_000)); // cancels its Start: the change now applies before the reply
+
+        expect(round.state.skipped).toEqual([]);
+        expect(currentSlot(round.state)?.id).toBe("opp-reply");
+        expect(remainingMs(round.state, oppReplyAt + 40_000)).toBe(0);
+
+        ok(update(round, oppPool(POOL_MS), oppReplyAt + 50_000));
+        expect(remainingMs(round.state, oppReplyAt + 50_000)).toBe(POOL_MS - 30_000);
+        expect(replay(round.log)).toEqual(round.state);
+      });
     });
 
     it("a change that does not set a team's pool does not check it", () => {
