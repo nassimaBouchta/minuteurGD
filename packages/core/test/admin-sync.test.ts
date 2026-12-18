@@ -21,8 +21,9 @@ import {
   safeLeftMs,
   tick,
   usedMs,
+  validateConfig,
 } from "../src/index.ts";
-import type { Command, RoundState, Sender } from "../src/index.ts";
+import type { Command, DebateConfig, RoundState, Sender } from "../src/index.ts";
 import {
   copy,
   createRound,
@@ -298,6 +299,32 @@ describe("Admin and sync", () => {
       expect(phone.state).toEqual(round.state);
       expect(replay(round.log)).toEqual(round.state);
     });
+  });
+
+  it("A settings change must keep the speech ids, the speaker ids and the speaker of every speech already started; otherwise it is rejected with `INVALID_COMMAND`.", () => {
+    const round = createRound();
+    const config = testConfig();
+    const renamedSlot: DebateConfig = {
+      ...config,
+      speeches: config.speeches.map((s) => (s.id === "opp-2nd" ? { ...s, id: "opp-second" } : s)),
+    };
+    const renamedSpeaker: DebateConfig = {
+      ...config,
+      teams: { ...config.teams, opp: { ...config.teams.opp, speakers: config.teams.opp.speakers.map((s) => (s.id === "opp-3" ? { ...s, id: "opp-9" } : s)) } },
+      speeches: config.speeches.map((s) => (s.speakerId === "opp-3" ? { ...s, speakerId: "opp-9" } : s)),
+    };
+    expect(validateConfig(renamedSlot)).toEqual([]);
+    expect(validateConfig(renamedSpeaker)).toEqual([]);
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: renamedSlot }, SETUP_AT + 30_000), "INVALID_COMMAND");
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: renamedSpeaker }, SETUP_AT + 30_000), "INVALID_COMMAND");
+
+    // A reply speaker can change until that reply starts.
+    const replyAt = startSlot(round, "opp-reply", T0);
+    const secondReplies = testConfig({ opp: { name: "Opposition", speakers: ["Ali", "Lina", "Karim"], replySpeaker: 2 } });
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: secondReplies }, replyAt + 1_000), "INVALID_COMMAND");
+    const propSecond = testConfig({ prop: { name: "Proposition", speakers: ["Sara", "Nadia", "Omar"], replySpeaker: 2 } });
+    ok(round.admin({ type: "UPDATE_CONFIG", config: propSecond }, replyAt + 2_000));
+    expect(round.state.config).toEqual(propSecond);
   });
 
   it("Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.", () => {

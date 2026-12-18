@@ -69,6 +69,8 @@ A debater is Speaker during their own speech and Opponent during the other team�
 
 The admin fills in every value below before the round starts, and can change any of them later (`CONFIG_UPDATED`, admin only). Name changes show at once. Timing and POI changes apply only to speeches that have not started yet: a running speech keeps the settings it started with.
 
+A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team; and the same speaker for every speech that has started, ended or been skipped. So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
+
 ### Round language
 
 The admin picks one language for the whole round: French, English or Arabic, the language of the debate and its motion. The admin screen and every phone use it; there is no per-device choice. See Languages.
@@ -146,7 +148,7 @@ Both modes use the same speech order; they differ only in where a speaker’s ti
 
 ### Interactive mode
 
-- Each team has one shared pool (for example 24:00).
+- Each team has one shared pool (for example 28:00).
 - Speakers still speak in the fixed order; each draws from their team’s pool for as long as they speak. This includes the team’s reply speech.
 - Time left for the current speaker = whatever remains in the team pool.
 - If a speaker uses the whole pool, the team’s remaining speeches are skipped, including its reply: those speakers do not speak.
@@ -444,7 +446,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NAME_TAKEN` | A claim for a name another device holds |
 | `NOT_ADMIN` | An admin-only command from a debater |
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
-| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later |
+| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure (see Debate setup) |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
@@ -733,6 +735,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Undo also cancels the automatic events that came after the undone action; they are emitted again if still due.
 - [ ] Undo with no action left to cancel is rejected with `NOTHING_TO_UNDO`.
 - [ ] Undo never cancels the Start of a speech that has ended: after a speech ends at 0:00 with nothing tapped since its Start, Undo is rejected with `NOTHING_TO_UNDO`. While a speech is running, Undo can cancel its Start.
+- [ ] A settings change must keep the speech ids, the speaker ids and the speaker of every speech already started; otherwise it is rejected with `INVALID_COMMAND`.
 - [ ] Undo skips name claims, claim releases and settings changes: it cancels the latest round action before them.
 - [ ] Pause and resume do not change time left, question time left or safe time left.
 - [ ] A timing or POI change during a speech changes nothing in that speech; the next speech uses it.
