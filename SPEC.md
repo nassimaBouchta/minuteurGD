@@ -73,7 +73,7 @@ A change keeps the round’s structure: the same speech ids in the same order, e
 
 In interactive mode, the pool of the team that is speaking cannot change until that speech ends, even while it is paused. Any other pool change must leave the pool above what its team has already used, as long as the team still has a speech to give (one that has not started and is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`.
 
-A settings change never skips a speech or finishes the round on its own; only a speech end skips speeches. It can bring a skipped speech back when its team’s pool grows. This holds even when an undo replays the change against an earlier state: if that leaves a team’s next speech with an empty pool, the speech is not skipped. It waits, showing 0:00, until the admin raises the pool; started anyway, it ends at once.
+A settings change never skips a speech or finishes the round on its own. Only a speech that ends at 0:00 with its team’s pool used up skips speeches, and only that team’s remaining ones (see Interactive mode). A settings change can bring a skipped speech back when its team’s pool grows. An undo can replay a pool change against an earlier state, even into a speech of that team that is running again; that speech keeps the pool it started with. If this leaves a team’s pool used up while it still has a speech to give, nothing is skipped, not even when a speech ends before 0:00: the team’s next speech waits, showing 0:00, until the admin raises the pool; started anyway, it ends at once.
 
 The time mode can be changed only until the first speech starts (a Start that is undone does not count). After that, a change of mode is rejected with `INVALID_COMMAND`; every other setting can still change.
 
@@ -157,7 +157,7 @@ Both modes use the same speech order; they differ only in where a speaker’s ti
 - Each team has one shared pool (for example 28:00).
 - Speakers still speak in the fixed order; each draws from their team’s pool for as long as they speak. This includes the team’s reply speech.
 - Time left for the current speaker = whatever remains in the team pool.
-- If a speaker uses the whole pool, the team’s remaining speeches are skipped, including its reply: those speakers do not speak.
+- If a speaker uses the whole pool, so the speech ends at 0:00, the team’s remaining speeches are skipped, including its reply: those speakers do not speak. A speech that ends before 0:00 never skips a speech.
 - The admin can change a team’s pool between its speeches, but not while one of its speakers is speaking (see Debate setup).
 - Protected time belongs to the team’s whole pool, not to each speech. The first part of the pool is opening protected (default 60 s) and its last part is closing protected (default 30 s); the admin sets both lengths.
 - A speaker who starts after the pool’s opening protected time is used up has no opening protected time. A speaker who starts while some of it is left gets only what is left.
@@ -749,6 +749,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] In interactive mode, a change to the pool of the team that is speaking is rejected with `INVALID_COMMAND` until that speech ends.
 - [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
 - [ ] A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.
+- [ ] A speech that ends before 0:00 never skips speeches, even when an undo has left a team’s pool used up: that team’s next speech waits at 0:00 until the admin raises the pool.
 
 ### Admin and sync
 

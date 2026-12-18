@@ -167,6 +167,55 @@ describe("Interactive mode", () => {
     expect(round.state.config?.teamPoolMs).toEqual({ prop: 20 * 60_000, opp: 20 * 60_000 });
   });
 
+  describe("A speech that ends before 0:00 never skips speeches, even when an undo has left a team’s pool used up: that team’s next speech waits at 0:00 until the admin raises the pool.", () => {
+    const withPools = (prop: number, opp: number): DebateConfig => ({ ...testConfig({ timeMode: "interactive" }), teamPoolMs: { prop, opp } });
+
+    it("an undo brings a pool cut inside the speaker's own speech", () => {
+      const round = createRound({ timeMode: "interactive" });
+      ok(round.start("prop-1st", T0));
+      ok(round.done(T0 + 300_000)); // a mis-tap at 5:00
+      ok(round.admin({ type: "UPDATE_CONFIG", config: withPools(360_000, POOL_MS) }, T0 + 310_000)); // 6:00: prop is not speaking
+      ok(round.undo(T0 + 320_000)); // cancels the Done: prop-1st runs again with the 28:00 it started with
+      expect(remainingMs(round.state, T0 + 390_000)).toBe(POOL_MS - 390_000);
+      rejected(round.admin({ type: "UPDATE_CONFIG", config: withPools(POOL_MS, POOL_MS) }, T0 + 400_000), "INVALID_COMMAND"); // locked
+
+      ok(round.done(T0 + 420_000)); // 7:00 used, 21:00 still on the speaker's clock
+      expect(round.state.skipped).toEqual([]);
+      expect(currentSlot(round.state)?.id).toBe("opp-1st");
+
+      const t = playSpeeches(round, ["opp-1st"], T0 + 430_000);
+      expect(currentSlot(round.state)?.id).toBe("prop-2nd");
+      expect(remainingMs(round.state, t)).toBe(0); // 7:00 used of a 6:00 pool: it waits at 0:00
+      ok(round.admin({ type: "UPDATE_CONFIG", config: withPools(POOL_MS, POOL_MS) }, t));
+      expect(remainingMs(round.state, t)).toBe(POOL_MS - 420_000);
+      expect(replay(round.log)).toEqual(round.state);
+    });
+
+    it("another team's speech end does not skip a team whose pool an undo has left used up", () => {
+      const round = createRound({ timeMode: "interactive" });
+      const oppReplyAt = playSpeeches(round, SLOT_IDS.slice(0, 6), T0); // 10 s each: each team has used 0:30
+      ok(round.start("opp-reply", oppReplyAt));
+      ok(round.done(oppReplyAt + 10_000)); // the Opposition has used 0:40 and has no speech left
+      ok(round.admin({ type: "UPDATE_CONFIG", config: withPools(POOL_MS, 20_000) }, oppReplyAt + 20_000));
+      // Undo back into the 3rd Proposition speech: the reply's Done and Start, then the 3rd Opposition's, then the 3rd Proposition's Done.
+      for (let i = 0; i < 5; i++) ok(round.undo(oppReplyAt + 30_000 + i * 1_000));
+      expect(speechOf(round.state).slotId).toBe("prop-3rd");
+      expect(round.state.poolUsedMs.opp).toBe(20_000); // a 0:20 pool used up, with two speeches still to give
+
+      ok(round.debater("prop-3", { type: "END_SPEECH", slotId: "prop-3rd" }, oppReplyAt + 40_000));
+      expect(round.state.skipped).toEqual([]);
+      expect(currentSlot(round.state)?.id).toBe("opp-3rd");
+      expect(remainingMs(round.state, oppReplyAt + 40_000)).toBe(0);
+      expect(replay(round.log)).toEqual(round.state);
+    });
+
+    it("a speech that reaches 0:00 still skips its own team's remaining speeches, and only those", () => {
+      const { round } = propEmptiesItsPool();
+      expect(round.state.skipped).toEqual(["prop-2nd", "prop-3rd", "prop-reply"]);
+      expect(currentSlot(round.state)?.id).toBe("opp-1st");
+    });
+  });
+
   describe("A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.", () => {
     const pools = (prop: number, base: DebateConfig = testConfig({ timeMode: "interactive" })): DebateConfig => ({
       ...base,

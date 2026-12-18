@@ -102,9 +102,16 @@ function endSpeech(state: RoundState, config: DebateConfig, at: number): RoundSt
   const available = Math.max(0, speech.settings.limitMs - speech.settings.usedBeforeMs);
   const used = Math.min(usedMs(speech, at), available);
   const poolUsedMs = { ...state.poolUsedMs, [slot.team]: state.poolUsedMs[slot.team] + used };
-  const ended: RoundState = { ...state, speech: null, poolUsedMs };
   const from = state.speechIndex + 1;
-  return advance({ ...ended, skipped: markSkipped(ended, config, from) }, from);
+  // Only a speech that ran to 0:00 on its own clock, leaving its team's pool
+  // used up, skips speeches, and only its own team's. One that ends before
+  // 0:00 skips nothing, even when an undo has left a pool used up: that
+  // team's next speech then waits at 0:00 until the admin raises the pool.
+  const emptied = used >= available && poolEmpty(config, poolUsedMs, slot.team);
+  const skipped = config.speeches
+    .filter((s, i) => state.skipped.includes(s.id) || (emptied && i >= from && s.team === slot.team))
+    .map((s) => s.id);
+  return advance({ ...state, speech: null, poolUsedMs, skipped }, from);
 }
 
 /**
