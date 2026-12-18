@@ -403,7 +403,7 @@ A popup exists per opponent, never more than one. Asking again replaces it, both
 ### Derived values (pure functions of state and now)
 
 - `usedMs(speech, now)` = `usedMs + (runningSince !== null ? now - runningSince : 0)`
-- `remainingMs(state, now)`: speech length or team pool minus used time, never below 0
+- `remainingMs(state, now)`: speech length or team pool minus used time, never below 0. Between speeches, the time the next speech will have: its length in individual mode, or what is left of its team’s pool in interactive mode. 0 before the round is created and once it is finished.
 - `countdownMs(countdown, now)`: question time or safe time left, frozen while paused, never below 0
 - `phase(state, now)`: `waiting | openingProtected | open | closingProtected | question | noPois | finished`, returned with two flags: `safe` (safe time is running, only in open time) and `paused`. `noPois` is a speech without POIs (the replies, by default). Between speeches the phase is `waiting`; `finished` means every speech is ended or skipped.
 - `canRequest(state, now, askerId)` and `canAnswer(state, now, askerId?, answer?)`, used by both the reducer and the UI to enable buttons. When an action is not allowed, they return the rejection reason, so the UI can show why.
@@ -641,7 +641,7 @@ The phase is shown as a full-width band on phones and on the admin’s projected
 | Safe time | `accent-soft` | `ink` |
 | Question time | `accent` | `ink` |
 | No POIs (a speech without POIs) | `ink` | `on-ink` |
-| Waiting | `bg`, no border | `ink` at 60% opacity; shows “Waiting” and the next speaker’s name |
+| Waiting | `bg`, no border | `ink` at 60% opacity; shows “Waiting”, the next speaker’s name and the time that speech will have |
 | Paused | `bg` with a dashed `ink` border and a large “Paused” label | `ink` |
 | Round finished | `ink` | `on-ink` |
 
@@ -721,6 +721,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Time used does not grow during question time.
 - [ ] At question end the clock resumes and S of safe time starts at the question’s end.
 - [ ] Question time is not charged to either team pool in interactive mode.
+- [ ] Between speeches, the clock shows the time the next speech will have: its length in individual mode, or what is left of its team’s pool in interactive mode.
 - [ ] With one accepted POI, an 8:00 speech ends after exactly 8:00 of speaking time, which is 8:15 after Start in authority time: question time is never charged to the speaker.
 
 ### Clearing and ending
