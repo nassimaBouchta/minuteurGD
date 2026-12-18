@@ -1,0 +1,75 @@
+# WSD Debate Timer
+
+A mobile-first web app that runs the clock for a World Schools Debate round. The admin's laptop, shown on the projector, holds the official clock. Debaters follow along on their phones and request or answer Points of Information (POIs) from them.
+
+**[SPEC.md](SPEC.md) is the source of truth.** Read the relevant section before changing behaviour. The POI rules and the acceptance tests in it are binding, and its two state diagrams (speech and popup, in Mermaid) are authoritative. If the code and the spec disagree, or the spec is silent, ask; do not change or invent rules silently.
+
+## Status
+
+Milestone 1 (core package) is implemented on branch `milestone-1-core` and is in review as a pull request. Every acceptance test and every state-diagram arrow has a test. Milestone 2 (single-device mode) starts once it is merged.
+
+Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, and the derived values in `derive.ts`. `timing.ts` and `automatic.ts` are internal.
+
+Agents in `.claude/agents/`: `test-writer` writes tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
+
+Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done.
+
+## Commands
+
+```sh
+pnpm install
+pnpm check                                         # typecheck + tests, all packages: run before calling work done
+pnpm test                                          # tests only
+pnpm typecheck                                     # tsc only
+pnpm --filter @debate-timer/core test:watch
+pnpm --filter @debate-timer/core exec vitest run -t "Accept during safe time"   # one test by name
+```
+
+Later milestones: `wrangler dev` runs the Worker and its Durable Objects locally, and `wrangler deploy` deploys.
+
+## Layout
+
+```
+packages/core/   types, rules, reducer, derived values, command validation, tests  (milestone 1)
+apps/web/        React + Vite: /admin, /join/:code, /round/:code                   (milestone 2+)
+apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per round (milestone 4)
+```
+
+- Create `apps/*` only when their milestone starts.
+- `@debate-timer/core` is consumed from source (`exports` → `src/index.ts`) with no build step. Vite and Wrangler bundle it.
+- Shared dependency versions live in the `catalog:` in `pnpm-workspace.yaml`. Reference them as `"catalog:"` in package manifests.
+- Stack (fixed by the spec): TypeScript strict, pnpm workspaces, React + Vite, React Router, Tailwind, Zod, `idb`, `qrcode`, `vite-plugin-pwa`, Vitest, Playwright, Cloudflare Workers free plan (SQLite-backed Durable Objects, hibernatable WebSockets). Use free-plan features only.
+
+## Architecture rules
+
+1. **`packages/core` stays pure.** No I/O, timers, `Date.now()`, `new Date()`, randomness, `console` or framework imports. Only relative imports and `zod` are allowed. The same code runs on the admin device, the relay and the phones. `test/purity.test.ts` enforces this, and core's `lib` is `ES2022` with no DOM or Node types. Never weaken the guard to make code pass; pass the value in instead.
+2. **Inject time.** Every function that needs the current time takes `now`. The reducer reads `event.at` and nothing else for time.
+3. **Event-sourced state.** The log is append-only, and the state is a pure, deterministic replay of it from an empty `initialState()`; `ROUND_CREATED` sets the config. `UNDO` is appended like any other event: it cancels the latest round action (speech start or end, pause, resume, any POI action) and the automatic events after it, but never the Start of a speech that has ended (then it is rejected with `NOTHING_TO_UNDO`). Name claims, claim releases, settings changes and closing the round are never undone. Nothing is removed and versions only go up. Store timestamps, not ticking countdowns: the clock is `runningSince` + `usedMs`, and question time and safe time store their remaining duration, so a pause freezes them.
+4. **Commands in, events out.** Clients send commands. The authority (admin device) validates them with core and either appends an event (with `at` and the next `version`) or returns a reason code from the spec's fixed list (`NOT_OPPONENT`, `PROTECTED_TIME`, ...). The UI enables its buttons with the same `canRequest`, `canAnswer` and `canStart` functions the reducer uses.
+5. **Automatic events** (`QUESTION_ENDED`, `POPUPS_CLEARED`, `SPEECH_ENDED` at 0:00) are emitted only by the authority. Their `at` is the exact computed due time, not the time the timer fired, even when they are emitted late (after a reload or an undo). So `at` does not always increase along the log. Core may compute what is due and when; the timer that fires it lives in the authority, never in core.
+6. **Phones never change state on their own.** They send a command and redraw only when the event comes back.
+7. **The relay stays thin.** `apps/worker` forwards commands and events, answers clock-sync pings and stores the round's log. It never runs the reducer and holds no rules, so it could be replaced by a plain Node server.
+8. **Nothing is kept after a round.** The log is deleted everywhere when the admin closes the round (`ROUND_CLOSED`), not when the last speech ends, so undo still works then. A round nobody closes is deleted 24 h after its last event: by a Durable Object alarm on the relay, and by the admin app when it next opens.
+9. **Secrets never enter the log.** Claim tokens and the admin secret stay out of events, which every phone receives. Events carry only speaker ids and public device ids.
+10. **Languages.** Each round has one language (`fr`, `en` or `ar`) set in the config. All UI text comes from translation files. Arabic is right-to-left, so use logical CSS properties only (`ms-*`/`margin-inline-start`, never `ml-*`/`margin-left`). Use Western digits everywhere, and show names exactly as typed.
+
+## Code conventions
+
+- `tsconfig.base.json` sets `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax` and `erasableSyntaxOnly`. Use `import type` for types, string unions instead of `enum`, and no namespaces or parameter properties.
+- Relative imports include the `.ts` extension (`./reducer.ts`), so core also runs on Node with type stripping.
+- Prefer small, reviewable commits, one rule or feature each.
+
+## Testing
+
+- Core tests use Vitest with fixed timestamps. No test may depend on the real clock, and fake timers are never needed because core never reads the clock.
+- Every item in SPEC.md "Acceptance tests" gets at least one test. Use the spec's wording as the test name, so coverage can be checked against the list. Those tests assume opening protected 60 s, closing protected 30 s, question 15 s and speech 8:00. For safe time `S`, use `DEFAULT_SAFE_MS` (15_000, a placeholder until the final default is chosen), never a bare number.
+- Tests live in `packages/core/test/`.
+- End-to-end tests (milestone 4+) use Playwright, with several browser contexts playing admin and phones.
+
+## Open questions (ask before building what depends on them)
+
+From SPEC.md "Open questions":
+
+- The final default safe time (`DEFAULT_SAFE_MS = 15_000` until then).
+- Is the fixed WSD speech order always enough?
+- License (MIT suggested). There is no LICENSE file until this is decided.
