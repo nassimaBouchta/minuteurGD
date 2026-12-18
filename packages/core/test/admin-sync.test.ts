@@ -481,6 +481,52 @@ describe("Admin and sync", () => {
     expect(listPopups(round.state, T0 + 60_000)).toEqual([]);
   });
 
+  describe("When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done gets `PAUSED`.", () => {
+    const malformed = { type: "REQUEST_POI" } as unknown as Command;
+
+    it("after the round is finished", () => {
+      const round = createRound();
+      const replyAt = startSlot(round, "prop-reply", T0);
+      ok(round.done(replyAt + 60_000));
+      expect(round.state.finished).toBe(true);
+      const t = replyAt + 70_000;
+
+      rejected(round.debater("opp-1", malformed, t), "INVALID_COMMAND");
+      rejected(round.debater("opp-1", { type: "UNDO" }, t, "wrong-token"), "NOT_ADMIN"); // NOT_ADMIN before BAD_TOKEN
+      rejected(round.debater("opp-1", { type: "UNDO" }, t), "NOT_ADMIN");
+      rejected(round.debater("opp-1", { type: "REQUEST_POI", askerId: "opp-1" }, t, "wrong-token"), "BAD_TOKEN");
+      rejected(round.debater("opp-1", { type: "REQUEST_POI", askerId: "opp-1" }, t), "ROUND_FINISHED");
+    });
+
+    it("after the round is closed", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.admin({ type: "CLOSE_ROUND" }, T0 + 10_000));
+      const t = T0 + 20_000;
+
+      rejected(round.debater("opp-1", malformed, t), "INVALID_COMMAND");
+      rejected(round.debater("opp-1", { type: "UNDO" }, t, "wrong-token"), "ROUND_FINISHED");
+      rejected(round.debater("opp-1", { type: "REQUEST_POI", askerId: "opp-1" }, t, "wrong-token"), "ROUND_FINISHED");
+    });
+
+    it("paused during question time", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.request("opp-2", T0 + 61_000));
+      ok(round.accept("opp-1", T0 + 62_000)); // question time until T0 + 77_000
+      ok(round.pause(T0 + 65_000));
+      const t = T0 + 70_000;
+      expect(speechOf(round.state).question).not.toBeNull();
+
+      rejected(round.request("opp-3", t), "PAUSED");
+      rejected(round.accept("opp-2", t), "PAUSED");
+      rejected(round.later("opp-2", t), "PAUSED");
+      rejected(round.decline("opp-2", t), "PAUSED");
+      rejected(round.done(t), "PAUSED");
+    });
+  });
+
   describe("An automatic event emitted late carries its computed due time as `at`, even when that is earlier than the previous event’s: a Done tapped with 10 s left and undone 15 s later ends the speech again at exactly 0:00, 5 s before the undo.", () => {
     it("Done undone after 0:00", () => {
       const round = createRound();

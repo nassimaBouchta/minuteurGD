@@ -454,6 +454,15 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
 
+When several codes apply, the authority returns the first in this order:
+
+1. `INVALID_COMMAND` for a malformed command.
+2. `ROUND_FINISHED` once the round is closed.
+3. `NOT_ADMIN` for an admin-only command from a debater.
+4. `BAD_TOKEN`.
+5. `ROUND_FINISHED` once the round is finished, except for `UNDO` and closing the round.
+6. The command’s own checks. Among them, `PAUSED` comes before `QUESTION_ACTIVE`: while the admin pauses, a request, an answer or the speaker’s Done gets `PAUSED`, even during question time.
+
 ## System architecture
 
 The admin device is the authority: it validates every command and writes every event. A relay on Cloudflare (one Durable Object per round) passes messages between phones and the admin device and holds the log only until the admin closes the round (or 24 h after its last event). It makes no rule decisions and never runs the reducer.
@@ -745,6 +754,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] A name change shows at once, even during a speech.
 - [ ] An admin-only command from a debater is rejected with `NOT_ADMIN`.
 - [ ] A debater command with a missing or wrong claim token is rejected with `BAD_TOKEN`.
+- [ ] When several rejections apply, the first in the order under Rejections wins: a closed round gets `ROUND_FINISHED` before anything but a malformed command; after the round is finished, a debater’s admin-only command gets `NOT_ADMIN` and a wrong token gets `BAD_TOKEN`; while paused, even during question time, a request, an answer or Done gets `PAUSED`.
 - [ ] An automatic event emitted late carries its computed due time as `at`, even when that is earlier than the previous event’s: a Done tapped with 10 s left and undone 15 s later ends the speech again at exactly 0:00, 5 s before the undo.
 - [ ] A round whose last event is more than 24 h old counts as expired, so the relay and the admin app delete it.
 - [ ] Replaying the full log from scratch gives the same state as applying events live.
