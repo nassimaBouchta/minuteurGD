@@ -1,6 +1,7 @@
 // SPEC.md "Acceptance tests" › Interactive mode. Each team has a 28:00 pool.
 import { describe, expect, it } from "vitest";
-import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs } from "../src/index.ts";
+import { AUTO, currentSlot, phase, poolRemainingMs, remainingMs, SLOT_IDS } from "../src/index.ts";
+import type { DebateConfig } from "../src/index.ts";
 import { createRound, ok, playSpeeches, POOL_MS, rejected, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
 import type { Round } from "./helpers.ts";
 
@@ -149,5 +150,51 @@ describe("Interactive mode", () => {
     expect(remainingMs(round.state, next)).toBe(newPool - 300_000);
     expect(poolRemainingMs(round.state, "prop", next)).toBe(newPool - 300_000);
     expect(poolRemainingMs(round.state, "prop", next + 60_000)).toBe(remainingMs(round.state, next + 60_000));
+  });
+
+  describe("A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.", () => {
+    const pools = (prop: number, base: DebateConfig = testConfig({ timeMode: "interactive" })): DebateConfig => ({
+      ...base,
+      teamPoolMs: { prop, opp: POOL_MS },
+    });
+    const update = (round: Round, config: DebateConfig, now: number) => round.admin({ type: "UPDATE_CONFIG", config }, now);
+
+    it("waiting for the Proposition reply: the change cannot skip it and finish the round", () => {
+      const round = createRound({ timeMode: "interactive" });
+      const t = playSpeeches(round, SLOT_IDS.slice(0, 7), T0); // three 10 s Proposition speeches
+      expect(currentSlot(round.state)?.id).toBe("prop-reply");
+      expect(round.state.poolUsedMs.prop).toBe(30_000);
+
+      rejected(update(round, pools(30_000), t), "INVALID_COMMAND");
+      rejected(update(round, pools(20_000), t), "INVALID_COMMAND");
+      expect(round.state.finished).toBe(false);
+      expect(currentSlot(round.state)?.id).toBe("prop-reply");
+
+      ok(update(round, pools(30_001), t));
+      expect(remainingMs(round.state, t)).toBe(1);
+    });
+
+    it("the running speech's time so far counts as used", () => {
+      const round = createRound({ timeMode: "interactive" });
+      ok(round.start("prop-1st", T0));
+      const t = T0 + 300_000; // 5:00 of the Proposition pool used
+      rejected(update(round, pools(300_000), t), "INVALID_COMMAND");
+      ok(update(round, pools(300_001), t));
+    });
+
+    it("a team with no speech left to give is not checked", () => {
+      const { round, endAt } = propEmptiesItsPool(); // the Proposition's other speeches are skipped
+      ok(update(round, pools(POOL_MS - 60_000), endAt + 5_000));
+      expect(round.state.skipped).toEqual(["prop-2nd", "prop-3rd", "prop-reply"]);
+    });
+
+    it("a change that does not set a team's pool does not check it", () => {
+      const round = createRound({ timeMode: "interactive" });
+      ok(round.start("prop-1st", T0));
+      ok(update(round, pools(360_000), T0 + 300_000)); // 6:00, with 5:00 used; this speech keeps 28:00
+      const renamed = pools(360_000, testConfig({ timeMode: "interactive", prop: { name: "Gov", speakers: ["Sarah", "Nadia", "Omar"] } }));
+      ok(update(round, renamed, T0 + 420_000)); // 7:00 used: a name change is still accepted
+      expect(round.state.config?.teams.prop.name).toBe("Gov");
+    });
   });
 });

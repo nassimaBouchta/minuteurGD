@@ -71,6 +71,8 @@ The admin fills in every value below before the round starts, and can change any
 
 A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team; and the same speaker for every speech that has started, ended or been skipped. So a reply speaker can be changed until that reply starts. Any other change is rejected with `INVALID_COMMAND`.
 
+In interactive mode, a change to a team’s pool must leave it above what the team has already used, counting the running speech so far, as long as the team still has a speech to give (one after the current position that is not skipped). Otherwise the change is rejected with `INVALID_COMMAND`. So a settings change cannot skip a team’s remaining speeches, or finish the round, on its own.
+
 ### Round language
 
 The admin picks one language for the whole round: French, English or Arabic, the language of the debate and its motion. The admin screen and every phone use it; there is no per-device choice. See Languages.
@@ -449,7 +451,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NAME_TAKEN` | A claim for a name another device holds |
 | `NOT_ADMIN` | An admin-only command from a debater |
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
-| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure (see Debate setup) |
+| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure or that empties a pool with a speech still to give (see Debate setup) |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
 | `AUTHORITY_OFFLINE` | Sent by the relay, not the authority: no admin device is connected to receive the command |
@@ -738,6 +740,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Opening protected time covers the first 60 s of the team’s pool: a speaker who starts after 40 s of the pool are used gets 20 s, and one who starts after 60 s gets none.
 - [ ] Closing protected time is the last 30 s of the team’s pool.
 - [ ] The reply speech draws from the team pool and has POIs off by default.
+- [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
 
 ### Admin and sync
 

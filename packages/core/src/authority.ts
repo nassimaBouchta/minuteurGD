@@ -6,7 +6,7 @@ import { automaticBody, nextAutomatic } from "./automatic.ts";
 import { canAnswer, canRequest } from "./derive.ts";
 import { apply, canUndo, initialState, replay } from "./reducer.ts";
 import { parseCommandRequest } from "./schemas.ts";
-import { slotOf, teamOf } from "./timing.ts";
+import { SIDES, slotOf, teamOf, usedMs } from "./timing.ts";
 import type {
   Actor,
   Answer,
@@ -156,7 +156,11 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
 
   switch (command.type) {
     case "UPDATE_CONFIG":
-      if (validateConfig(command.config).length > 0 || !compatible(state, config, command.config)) {
+      if (
+        validateConfig(command.config).length > 0 ||
+        !compatible(state, config, command.config) ||
+        !keepsPools(state, config, command.config, now)
+      ) {
         return reject("INVALID_COMMAND");
       }
       return accept({ type: "CONFIG_UPDATED", config: command.config });
@@ -253,4 +257,25 @@ function compatible(state: RoundState, current: DebateConfig, next: DebateConfig
     return a.length === b.length && a.every((id, i) => id === b[i]);
   });
   return sameSlots && sameSpeakers;
+}
+
+/**
+ * In interactive mode, a config change that sets a team's pool must leave it
+ * above what the team has used (its ended speeches plus the running speech
+ * so far) while the team still has a speech to give: one after the current
+ * position that is not skipped. So a config change never skips speeches on
+ * its own. A team whose pool size does not change is not checked.
+ */
+function keepsPools(state: RoundState, current: DebateConfig, next: DebateConfig, now: number): boolean {
+  const pools = next.teamPoolMs;
+  if (next.timeMode !== "interactive" || pools === undefined) return true;
+  const from = state.speech === null ? state.speechIndex : state.speechIndex + 1;
+  const speaking = state.speech === null ? null : slotOf(state)?.team;
+  return SIDES.every((team) => {
+    if (current.timeMode === next.timeMode && current.teamPoolMs?.[team] === pools[team]) return true;
+    const toGive = next.speeches.some((slot, i) => i >= from && slot.team === team && !state.skipped.includes(slot.id));
+    if (!toGive) return true;
+    const running = state.speech !== null && speaking === team ? usedMs(state.speech, now) : 0;
+    return pools[team] > state.poolUsedMs[team] + running;
+  });
 }
