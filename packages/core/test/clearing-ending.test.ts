@@ -2,7 +2,19 @@
 import { describe, expect, it } from "vitest";
 import { ADMIN, AUTO, currentSlot, listPopups, nextAutomatic, phase, remainingMs } from "../src/index.ts";
 import type { HandleResult } from "../src/index.ts";
-import { createRound, lastEvent, ok, rejected, REPLY_MS, SPEECH_MS, speechOf, startSlot, T0, testConfig } from "./helpers.ts";
+import {
+  createRound,
+  lastEvent,
+  ok,
+  QUESTION_MS,
+  rejected,
+  REPLY_MS,
+  SPEECH_MS,
+  speechOf,
+  startSlot,
+  T0,
+  testConfig,
+} from "./helpers.ts";
 
 describe("Clearing and ending", () => {
   it("When closing protected time starts, all popups (pending and later) are cleared.", () => {
@@ -81,6 +93,49 @@ describe("Clearing and ending", () => {
     const ended = lastEvent(ok(round.adminEnd(T0 + 120_000)));
     expect(ended).toMatchObject({ type: "SPEECH_ENDED", slotId: "prop-1st", at: T0 + 120_000, by: ADMIN });
     expect(round.state.speech).toBeNull();
+  });
+
+  describe("During question time, the speaker’s Done is rejected with `QUESTION_ACTIVE`; the admin can still end the speech.", () => {
+    /** prop-1st with opp-1's question running from T0 + 65_000 to T0 + 80_000. */
+    function inQuestion() {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.accept("opp-1", T0 + 65_000));
+      return round;
+    }
+    const questionEnd = T0 + 65_000 + QUESTION_MS;
+
+    it("Done is rejected until question time is over, then accepted", () => {
+      const round = inQuestion();
+      rejected(round.done(T0 + 70_000), "QUESTION_ACTIVE");
+      rejected(round.done(questionEnd - 1), "QUESTION_ACTIVE");
+      expect(speechOf(round.state).question).toMatchObject({ askerId: "opp-1" });
+
+      // Question time runs its full length; Done works from the moment it ends.
+      const { events } = ok(round.done(questionEnd));
+      expect(events).toEqual([
+        expect.objectContaining({ type: "QUESTION_ENDED", at: questionEnd, by: AUTO }),
+        expect.objectContaining({ type: "SPEECH_ENDED", slotId: "prop-1st", at: questionEnd, by: "prop-1" }),
+      ]);
+      expect(round.state.speech).toBeNull();
+    });
+
+    it("the admin can end the speech during question time", () => {
+      const round = inQuestion();
+      const ended = lastEvent(ok(round.adminEnd(T0 + 70_000)));
+      expect(ended).toMatchObject({ type: "SPEECH_ENDED", slotId: "prop-1st", at: T0 + 70_000, by: ADMIN });
+      expect(round.state.speech).toBeNull();
+    });
+
+    it("paused during question time, Done is rejected with `PAUSED` first, as answers are", () => {
+      const round = inQuestion();
+      ok(round.pause(T0 + 70_000));
+      rejected(round.done(T0 + 75_000), "PAUSED");
+      ok(round.resume(T0 + 90_000)); // 10 s of question time left
+      rejected(round.done(T0 + 95_000), "QUESTION_ACTIVE");
+      ok(round.done(T0 + 100_000));
+    });
   });
 
   it("After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech.", () => {

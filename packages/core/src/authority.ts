@@ -184,6 +184,8 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
       if (speech.slotId !== command.slotId) return reject("INVALID_COMMAND");
       if (!isAdmin && from.speakerId !== slot.speakerId) return reject("NOT_SPEAKER");
       if (!isAdmin && speech.pausedByAdmin) return reject("PAUSED");
+      // Question time always runs its full length; only the admin's end overrides it.
+      if (!isAdmin && speech.question !== null) return reject("QUESTION_ACTIVE");
       return accept({ type: "SPEECH_ENDED", slotId: speech.slotId });
 
     case "PAUSE":

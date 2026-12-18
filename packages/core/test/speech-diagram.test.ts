@@ -464,5 +464,35 @@ describe("Speech state diagram", () => {
       ]);
       expect(phase(round.state, end + 10_000).phase).toBe("closingProtected");
     });
+
+    it("In Question, the speaker's Done is rejected with QUESTION_ACTIVE.", () => {
+      const round = createRound();
+      ok(round.start("prop-1st", T0));
+      ok(round.request("opp-1", T0 + 60_000));
+      ok(round.accept("opp-1", T0 + 61_000));
+      expect(phase(round.state, T0 + 70_000).phase).toBe("question");
+      rejected(round.done(T0 + 70_000), "QUESTION_ACTIVE");
+      expect(phase(round.state, T0 + 70_000).phase).toBe("question");
+
+      // From every other inner state, Done ends the speech.
+      const others: [string, (r: Round) => number][] = [
+        ["OpeningProtected", (r) => (ok(r.start("prop-1st", T0)), T0 + 30_000)],
+        ["Free", (r) => (ok(r.start("prop-1st", T0)), T0 + 100_000)],
+        ["Safe", (r) => {
+          ok(r.start("prop-1st", T0));
+          ok(r.request("opp-1", T0 + 60_000));
+          ok(r.decline("opp-1", T0 + 61_000));
+          return T0 + 62_000;
+        }],
+        ["ClosingProtected", (r) => (ok(r.start("prop-1st", T0)), T0 + SPEECH_MS - 20_000)],
+        ["NoPOIs", (r) => startSlot(r, "opp-reply", T0) + 60_000],
+      ];
+      for (const [name, setup] of others) {
+        const r = createRound();
+        const at = setup(r);
+        expect(r.done(at).rejection, name).toBeNull();
+        expect(r.state.speech, name).toBeNull();
+      }
+    });
   });
 });

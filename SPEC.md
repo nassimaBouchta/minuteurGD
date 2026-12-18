@@ -178,6 +178,8 @@ A speech without POIs (the reply speeches, by default) has no protected or open 
 
 The admin can pause a running speech at any time. Everything freezes (the speaking clock, question time and safe time), and resuming returns to the exact state the speech was in. While paused, only the admin can end the speech; the speaker’s Done is rejected with `PAUSED`.
 
+Question time always runs its full length, so during it only the admin can end the speech; the speaker’s Done is rejected with `QUESTION_ACTIVE`.
+
 The speech state diagram under Domain model and events is authoritative.
 
 ### Admin overrides
@@ -229,7 +231,7 @@ Popups are listed oldest request first. A request that replaces a popup counts a
 
 - Lasts the configured question time (for example 15 s), counted down on every device. It always runs its full length: nobody can end it early.
 - The speaker’s clock is paused and resumes automatically when question time ends.
-- No new requests and no accepts during question time.
+- No new requests, no accepts and no Done during question time. The speaker’s Done is rejected with `QUESTION_ACTIVE`; only the admin can end the speech.
 - It freezes while the admin pauses and continues from where it stopped on resume.
 - When it ends, safe time starts.
 
@@ -362,10 +364,11 @@ stateDiagram-v2
     note left of Running
         The speaking clock is paused only in Question.
         Closing protected can never start during Question.
+        In Question, the speaker's Done is rejected with QUESTION_ACTIVE.
     end note
 ```
 
-Free and Safe together are open time, so “accept” leaves from either: the speaker can accept during safe time. Closing protected can start from Free or Safe, or straight from opening protected when little time is left, but never during a question, because the speaking clock is paused then. Pause keeps the exact inner state, so resuming returns to the state the speech was in, and question time and safe time continue where they stopped. The admin can also end a paused speech.
+Free and Safe together are open time, so “accept” leaves from either: the speaker can accept during safe time. Closing protected can start from Free or Safe, or straight from opening protected when little time is left, but never during a question, because the speaking clock is paused then. Pause keeps the exact inner state, so resuming returns to the state the speech was in, and question time and safe time continue where they stopped. The admin can also end a paused speech. Done ends the speech from any inner state except Question: question time always runs its full length, so only the admin can end the speech then.
 
 #### Popup (one per opponent)
 
@@ -432,7 +435,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NOT_OPPONENT` | A POI request or withdrawal from someone who is not an opponent of the speaker |
 | `PROTECTED_TIME` | A POI request in opening or closing protected time |
 | `SAFE_TIME` | A POI request during safe time |
-| `QUESTION_ACTIVE` | A POI request or an answer during question time |
+| `QUESTION_ACTIVE` | A POI request, an answer, or the speaker’s Done during question time |
 | `POI_NOT_ALLOWED` | A POI request in a speech without POIs (the replies, by default) |
 | `NOT_SPEAKER` | Start, Done or an answer from a debater who is not the current speaker |
 | `NO_SUCH_POPUP` | An answer or a withdrawal for a popup that does not exist |
@@ -568,7 +571,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - Big time left, current phase, and when safe time or question time ends.
 - Popup list, one row per opponent, oldest request first: name, status (pending or later), and the buttons Accept, Later, Decline (no Later on a popup that is already later). Buttons are disabled during question time and while paused.
 - During question time: who is asking and the question countdown.
-- Start button before the speech, Done button during it.
+- Start button before the speech, Done button during it. Done is disabled during question time and while paused.
 
 ### Debater, while an opponent speaks
 
@@ -709,6 +712,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Done ends the speech early; unused time is lost in individual mode.
 - [ ] Ending a speech clears all popups.
 - [ ] While paused, the admin can end the speech; the speaker’s Done is rejected with `PAUSED`.
+- [ ] During question time, the speaker’s Done is rejected with `QUESTION_ACTIVE`; the admin can still end the speech.
 - [ ] After the last speech ends, the round is finished but the log is kept, so Undo can still reopen the last speech.
 - [ ] Commands after the round is finished are rejected with `ROUND_FINISHED`, except `UNDO` and closing the round.
 
