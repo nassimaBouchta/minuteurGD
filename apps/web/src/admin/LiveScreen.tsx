@@ -3,8 +3,9 @@
 // clock and the phase band; the POI popups show who asked and how the speaker
 // answered. In single-device mode the admin taps for everyone: every button
 // sends the command on the debater's behalf, through the same checks.
+import { canUpdateConfig } from "@debate-timer/core";
 import type { Command, Language, RejectionReason } from "@debate-timer/core";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Countdown } from "../components/Countdown.tsx";
 import { Name } from "../components/Name.tsx";
 import { Button, Reason } from "../components/ui.tsx";
@@ -16,6 +17,9 @@ import type { LiveView, PopupRow } from "../live/view.ts";
 import type { RoundHost } from "../round/host.ts";
 import { useHostSnapshot, useNow } from "../round/useRound.ts";
 import { ControlBar } from "./ControlBar.tsx";
+import type { Panel } from "./ControlBar.tsx";
+import { EventLog } from "./EventLog.tsx";
+import { SettingsPanel } from "./SettingsPanel.tsx";
 
 /** How long a rejection message stays in the control bar. */
 const MESSAGE_MS = 6_000;
@@ -25,6 +29,8 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
   const { authority, saved } = useHostSnapshot(host);
   const now = useNow();
   const [message, setMessage] = useState<RejectionReason | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
   const { state } = authority;
   const language = state.config?.language ?? "en";
 
@@ -40,24 +46,48 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
     return () => clearTimeout(id);
   }, [message]);
 
-  if (state.config === null || state.closed) return null;
+  const config = state.config;
+  if (config === null || state.closed) return null;
 
   const view = liveView(state, authority.log, now);
   const send = (command: Command) => setMessage(host.send(command));
   const pois = view.requests.length > 0;
+  const settings = canUpdateConfig(state, now, config);
+  // Settings close once they can no longer change (the round has finished).
+  const shown: Panel = panel === "settings" && !settings.ok ? null : panel;
 
   return (
     <LanguageScope language={language}>
       <div className="flex h-dvh flex-col">
         <PhaseBand view={view} />
         <div className="flex min-h-0 flex-1">
-          <main className={`grid min-h-0 flex-1 gap-6 p-6 ${pois ? "grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]" : ""}`}>
+          {/* With a side panel open, the popups go under the speech so the clock keeps its width. */}
+          <main
+            className={`grid min-h-0 flex-1 gap-6 p-6 ${pois && shown === null ? "grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]" : ""} ${shown !== null ? "overflow-y-auto" : ""}`}
+          >
             <SpeechPanel view={view} />
             {pois && <PopupPanel view={view} send={send} />}
           </main>
+          {shown !== null && (
+            <aside className="w-[min(44rem,50%)] shrink-0 overflow-y-auto border-s-2 border-ink" data-testid={`panel-${shown}`}>
+              {shown === "log" ? (
+                <EventLog log={authority.log} config={config} onClose={closePanel} />
+              ) : (
+                <SettingsPanel host={host} state={state} config={config} now={now} onDone={closePanel} />
+              )}
+            </aside>
+          )}
         </div>
         {pois && <RequestRow view={view} send={send} />}
-        <ControlBar view={view} send={send} message={message} saved={saved} />
+        <ControlBar
+          view={view}
+          send={send}
+          message={message}
+          saved={saved}
+          settings={settings}
+          panel={shown}
+          onPanel={setPanel}
+        />
       </div>
     </LanguageScope>
   );
@@ -66,7 +96,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
 function SpeechPanel({ view }: { view: LiveView }) {
   const t = useT();
   return (
-    <section className="flex min-w-0 flex-col items-center justify-center gap-4 text-center">
+    <section className="@container flex min-w-0 flex-col items-center justify-center gap-4 text-center">
       {view.slot !== null && (
         <h1 className="text-3xl font-bold" data-testid="speech">
           {t.slot[view.slot.id as SlotId]}
@@ -77,7 +107,7 @@ function SpeechPanel({ view }: { view: LiveView }) {
           <Name>{view.speakerName}</Name>
         </p>
       )}
-      <Countdown ms={view.clockMs} testId="clock" className="text-[clamp(6rem,19vw,16rem)] leading-none font-bold" />
+      <Countdown ms={view.clockMs} testId="clock" className="text-[min(30cqw,34vh)] leading-none font-bold" />
       {view.question !== null && (
         <p className="flex items-center gap-4 text-3xl font-semibold" data-testid="question">
           <span>{fill(t.live.questionFrom, { name: <Name>{view.question.askerName}</Name> })}</span>

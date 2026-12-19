@@ -61,7 +61,7 @@ export function SetupFormView({ mode, initial, locks, onLanguageChange, onSubmit
   };
 
   return (
-    <form onSubmit={submit} noValidate className="mx-auto flex max-w-5xl flex-col gap-8 p-6">
+    <form onSubmit={submit} noValidate className="@container mx-auto flex max-w-5xl flex-col gap-8 p-6">
       <h1 className="text-3xl font-bold">{mode === "create" ? t.setup.newRound : t.setup.settings}</h1>
 
       <div className="max-w-xs">
@@ -85,7 +85,7 @@ export function SetupFormView({ mode, initial, locks, onLanguageChange, onSubmit
       </div>
 
       <Section title={t.setup.teams}>
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 @2xl:grid-cols-2">
           {SIDES.map((side) => {
             const team = form.teams[side];
             const replyLocked = locks?.speakers[`${side}-reply`] ?? false;
@@ -174,7 +174,7 @@ export function SetupFormView({ mode, initial, locks, onLanguageChange, onSubmit
         </fieldset>
 
         {interactive && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             {SIDES.map((side) => {
               const locked = locks?.pools[side] ?? false;
               return (
@@ -201,7 +201,7 @@ export function SetupFormView({ mode, initial, locks, onLanguageChange, onSubmit
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 @md:grid-cols-2 @3xl:grid-cols-4">
           {TIMING_FIELDS.map((field) => (
             <Field key={field} label={t.setup[field]} htmlFor={fieldId(field)} error={errorOf(field)}>
               <span className="flex items-center gap-2">

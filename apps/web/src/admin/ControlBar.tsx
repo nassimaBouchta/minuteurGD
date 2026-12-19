@@ -1,7 +1,7 @@
 // The admin's controls: a slim, quiet bar along the bottom edge, so it does
 // not pull the room's attention (SPEC.md "Admin live screen on the projector").
 // Confirmations appear inline here, never as a dialog over the clock.
-import type { Command, RejectionReason } from "@debate-timer/core";
+import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Reason } from "../components/ui.tsx";
 import { useT } from "../i18n/index.tsx";
@@ -13,11 +13,17 @@ export interface ControlBarProps {
   /** The last command's rejection, if any. */
   message: RejectionReason | null;
   saved: boolean;
+  /** Whether the settings can change (not once the round is finished). */
+  settings: Check;
+  panel: Panel;
+  onPanel: (panel: Panel) => void;
 }
+
+export type Panel = "settings" | "log" | null;
 
 type Confirm = "end" | "close" | null;
 
-export function ControlBar({ view, send, message, saved }: ControlBarProps) {
+export function ControlBar({ view, send, message, saved, settings, panel, onPanel }: ControlBarProps) {
   const t = useT();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const slotId = view.slot?.id;
@@ -77,6 +83,18 @@ export function ControlBar({ view, send, message, saved }: ControlBarProps) {
         {t.controls.undo}
       </Button>
       {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
+      <Button
+        size="sm"
+        disabled={!settings.ok}
+        aria-pressed={panel === "settings"}
+        onClick={() => onPanel(panel === "settings" ? null : "settings")}
+      >
+        {t.controls.settings}
+      </Button>
+      {!settings.ok && <Reason>{t.rejection[settings.reason]}</Reason>}
+      <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
+        {t.controls.log}
+      </Button>
 
       <span className="flex-1" />
       {message !== null && (
