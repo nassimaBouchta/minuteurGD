@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/*
+  - e2e
 
 # Shared dependency versions. Workspace packages reference them as "catalog:".
 catalog:
@@ -19,6 +20,8 @@ catalog:
   tailwindcss: ^4.3.5
   "@tailwindcss/vite": ^4.3.5
   idb: ^8.0.4
+  # e2e
+  "@playwright/test": ^1.66.1
   # Fonts bundled with the app, so it needs no CDN (SIL Open Font License)
   "@fontsource-variable/inter": ^5.3.2
   "@fontsource-variable/noto-sans-arabic": ^5.3.1

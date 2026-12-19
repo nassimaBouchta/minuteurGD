@@ -12,6 +12,7 @@
     "preview": "pnpm --filter @debate-timer/web preview",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "check": "pnpm typecheck && pnpm test"
+    "check": "pnpm typecheck && pnpm test",
+    "e2e": "pnpm --filter @debate-timer/e2e e2e"
   }
 }
