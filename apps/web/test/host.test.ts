@@ -23,6 +23,7 @@ class MemoryStore implements RoundStore {
   /** Log length of every save, in order. */
   saves: number[] = [];
   failing = false;
+  clearFailing = false;
 
   async load() {
     return this.unreadable === undefined ? this.stored : this.unreadable;
@@ -34,6 +35,8 @@ class MemoryStore implements RoundStore {
     this.saves.push(round.log.length);
   }
   async clear() {
+    await Promise.resolve();
+    if (this.clearFailing) throw new Error("storage unavailable");
     this.stored = null;
     this.unreadable = undefined;
   }
@@ -263,6 +266,17 @@ describe("saving and resuming", () => {
     await host.flushed();
     expect(env.store.stored).toBeNull();
     expect(await openStoredRound(env)).toBeNull();
+  });
+
+  it("deletes a closed round at the next open if deleting it on close failed", async () => {
+    const { host, env } = newRound();
+    env.store.clearFailing = true;
+    ok(host, { type: "CLOSE_ROUND" });
+    await host.flushed();
+    expect(env.store.stored?.log.at(-1)?.type).toBe("ROUND_CLOSED");
+    env.store.clearFailing = false;
+    expect(await openStoredRound(env)).toBeNull();
+    expect(env.store.stored).toBeNull();
   });
 
   it("reports a failed save, and clears the report when a later save succeeds", async () => {

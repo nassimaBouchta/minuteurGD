@@ -74,11 +74,17 @@ export function createRoundHost(env: HostEnvironment, authority: Authority = cre
     notify();
   };
 
-  /** Queues a write of the current log, in order. A closed round is deleted instead (SPEC.md "Speech lifecycle"). */
+  /** Queues a write of the current log, in order. A closed round is deleted (SPEC.md "Speech lifecycle"). */
   const persist = (next: Authority) => {
+    const save = () => env.store.save({ log: next.log, tokens: next.tokens });
     const write = next.state.closed
-      ? () => env.store.clear()
-      : () => env.store.save({ log: next.log, tokens: next.tokens });
+      ? async () => {
+          // Saved closed first: if the delete fails, the next open finds a
+          // closed round and deletes it then, instead of resuming it.
+          await save().catch(() => undefined);
+          await env.store.clear();
+        }
+      : save;
     writes = writes.then(write).then(
       () => setSaved(true),
       () => setSaved(false),
