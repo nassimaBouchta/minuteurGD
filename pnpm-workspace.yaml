@@ -3,6 +3,13 @@ packages:
   - apps/*
   - e2e
 
+# Install scripts pnpm may run. Wrangler's esbuild and workerd come with
+# their binaries as optional dependencies, so their install scripts are not
+# needed: wrangler deploy and wrangler dev work without them.
+allowBuilds:
+  esbuild: false
+  workerd: false
+
 # Shared dependency versions. Workspace packages reference them as "catalog:".
 catalog:
   typescript: ^7.0.2
