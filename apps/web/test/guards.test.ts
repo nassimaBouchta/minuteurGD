@@ -58,33 +58,52 @@ function indexOutside(s: string, i: number, stop: ">" | "}"): number {
   return s.length;
 }
 
-/** A JSX tag's start: `<Name`, `</Name`, `<>` or `</>`, not a generic (`Record<`) or a comparison (`a < b`). */
-const TAG = /(?<![\w$.)\]])<(\/?)(?:[A-Za-z][\w.]*(?=[\s/>])|(?=>))/g;
+/** A JSX tag's start: `<Name`, `</Name`, `<>` or `</>`, not a comparison (`a < b`). */
+const TAG = /<(\/?)(?:[A-Za-z][\w.]*(?=[\s/>])|(?=>))/g;
+/** Before an opening `<`, a generic (`Record<`, `useState<`) rather than a tag, unless text just ended there. */
+const CODE_BEFORE = /[\w$.)\]]/;
 
-/**
- * Text written straight into JSX, or into a text attribute, instead of coming
- * from the translation files. A heuristic: it follows the nesting of JSX tags
- * and reads each element's text children, skipping {expressions}; any run
- * with a letter is UI text, whatever punctuation it holds.
- */
-function hardCodedText(text: string): string[] {
-  const s = stripComments(text).replace(/=>|>=|<=/g, "  ");
+/** Each element's text children: it follows the nesting of JSX tags and skips {expressions}. */
+function jsxTextRuns(s: string): string[] {
   const runs: string[] = [];
+  /** Where a text run ended at a `<`: in JSX children, that is always a tag. */
+  const tagsAfterText = new Set<number>();
   let depth = 0;
   for (const m of s.matchAll(TAG)) {
+    const closing = m[1] === "/";
+    if (!closing && CODE_BEFORE.test(s[m.index - 1] ?? "") && !tagsAfterText.has(m.index)) continue;
     const end = indexOutside(s, m.index + m[0].length, ">");
-    depth += m[1] === "/" ? -1 : s[end - 1] === "/" ? 0 : 1;
-    if (depth <= 0) continue; // after the outermost element: code
+    depth = Math.max(0, depth + (closing ? -1 : s[end - 1] === "/" ? 0 : 1));
+    if (depth === 0) continue; // after the outermost element: code
     for (let i = end + 1; i < s.length; ) {
       const run = /^[^<{}]*/.exec(s.slice(i))?.[0] ?? "";
       const next = s[i + run.length];
       if (next === "}") break; // the tag sat inside an {expression}: what follows is code
       runs.push(run);
+      if (next === "<") tagsAfterText.add(i + run.length);
       if (next !== "{") break;
       i = indexOutside(s, i + run.length, "}") + 1;
     }
   }
-  const found = runs.filter((run) => /\p{L}/u.test(run)).map((run) => run.trim());
+  return runs;
+}
+
+/** The first version of this guard: a run between `>` and `<` with no code punctuation. Kept so the guard never finds less. */
+function runsBetweenTags(s: string): string[] {
+  return [...s.matchAll(/>([^<>{}]*)</g)]
+    .map((m) => m[1] ?? "")
+    .filter((run) => !/[;=()[\]&|?]|\b(?:return|const|extends|keyof|typeof)\b/.test(run));
+}
+
+/**
+ * Text written straight into JSX, or into a text attribute, instead of coming
+ * from the translation files. A heuristic: any text child with a letter,
+ * whatever punctuation it holds.
+ */
+function hardCodedText(text: string): string[] {
+  const s = stripComments(text).replace(/=>|>=|<=/g, "  ");
+  const runs = [...jsxTextRuns(s), ...runsBetweenTags(s)].filter((run) => /\p{L}/u.test(run)).map((run) => run.trim());
+  const found = [...new Set(runs)];
   for (const m of s.matchAll(/\b(?:aria-label|aria-description|title|placeholder|alt|label|note)=["']([^"']*)["']/g)) {
     if (/\p{L}/u.test(m[1] ?? "")) found.push(m[0]);
   }
@@ -101,6 +120,14 @@ describe("UI text comes from the translation files", () => {
     expect(hardCodedText(`<p>{count} speeches left; {name} & co.</p>`)).toEqual(["speeches left;", "& co."]);
     expect(hardCodedText(`<div onClick={() => go(a > b)}>{ok ? <b>Yes!</b> : null}</div>`)).toEqual(["Yes!"]);
     expect(hardCodedText(`<p>علي يتكلم</p>`)).toEqual(["علي يتكلم"]);
+  });
+
+  it("the heuristic reads text after a closing tag, whatever comes before the tag", () => {
+    expect(hardCodedText(`<p><span>8:00</span> remaining</p>`)).toEqual(["remaining"]);
+    expect(hardCodedText(`<li><b>1.</b> First speech</li>`)).toEqual(["First speech"]);
+    expect(hardCodedText(`<p><b>{a}[0]</b> left (s)</p>`)).toEqual(["left (s)"]);
+    expect(hardCodedText(`<p>2<b>{x}</b> left?</p>`)).toEqual(["left?"]);
+    expect(hardCodedText(`<p>2<b>{x}</b></p>; function B() { return <div>Hello?</div>; }`)).toEqual(["Hello?"]);
   });
 
   it("the heuristic ignores code around JSX", () => {
