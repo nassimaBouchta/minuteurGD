@@ -587,7 +587,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 
 1. **Setup:** round language, team names, speakers and roles, time mode, and the timing settings: speech length, reply length, team pools (interactive mode), protected, question and safe times.
 2. **Lobby:** the QR code, the list of speakers with claimed or unclaimed status, a button to release a claim, a Start round button. Start round only switches the admin screen to live control; it is not an event.
-3. **Live control:** current speech, big clock, phase, all popups, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
+3. **Live control:** current speech, big clock, phase, all popups, Request POI on a debater’s behalf, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
 
 ### Join (debater, after scanning)
 
@@ -615,6 +615,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
 - Most of the screen: current speech label, speaker name, very large time left, the phase as a full-width band, the question countdown when active, and the next speech.
 - POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered.
+- While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
 - Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention.
 - No dialogs over the clock: confirmations appear inline in the control bar.
 - The event log is hidden by default and opens as a side panel when the admin needs it.
@@ -665,8 +666,8 @@ Waiting has no border, so it never looks like open time: the room must never con
 
 ### Buttons
 
-- Primary (Start, Done, Request POI): `ink` background, `on-ink` text.
-- Secondary: `bg` background, `ink` border and text.
+- Primary (Start, Done, and Request POI on the phones): `ink` background, `on-ink` text.
+- Secondary: `bg` background, `ink` border and text. The admin’s Request POI buttons are small secondary buttons (see Admin live screen on the projector).
 - Accept: `accept` background, white text, labelled “Accept”.
 - Later: `accent` background, `ink` text, labelled “Later”.
 - Decline: `decline` background, white text, labelled “Decline”.
