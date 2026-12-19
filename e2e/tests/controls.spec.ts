@@ -91,3 +91,34 @@ test("after the last speech the round is finished, and Undo reopens it", async (
   await expectBand(page, "noPois");
   await expect(page.getByTestId("speech")).toHaveText("Proposition reply");
 });
+
+test("a setting changed in the open settings panel just before it locks shows the round's value, and Save still works", async ({ page }) => {
+  await createRound(page);
+  const settings = page.getByTestId("panel-settings");
+
+  // The time mode locks when the first speech starts.
+  await control(page, "Settings").click();
+  await settings.locator("input[type=radio][value=interactive]").check();
+  await control(page, "Start speech").click();
+  await expect(settings.locator("input[type=radio][value=individual]")).toBeChecked();
+  await expect(settings.locator("input[type=radio][value=interactive]")).toBeDisabled();
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings).toHaveCount(0);
+  await endSpeech(page);
+
+  // A reply speaker locks when that reply starts.
+  for (let i = 0; i < 5; i++) {
+    await control(page, "Start speech").click();
+    await wait(page, 5_000);
+    await endSpeech(page);
+  }
+  await expect(page.getByTestId("speech")).toHaveText("Opposition reply");
+  await control(page, "Settings").click();
+  const replySpeaker = settings.getByRole("group", { name: "Opposition", exact: true }).getByLabel("Reply speaker");
+  await replySpeaker.selectOption("2");
+  await control(page, "Start speech").click();
+  await expect(replySpeaker).toBeDisabled();
+  await expect(replySpeaker).toHaveValue("1");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings).toHaveCount(0);
+});
