@@ -6,13 +6,25 @@ A mobile-first web app that runs the clock for a World Schools Debate round. The
 
 ## Status
 
-Milestone 1 (core package) is implemented on branch `milestone-1-core` and is in review as a pull request. Every acceptance test and every state-diagram arrow has a test. Milestone 2 (single-device mode) starts once it is merged.
+Milestone 1 (core package) is merged into `main` (PR #1). Every acceptance test and every state-diagram arrow has a test.
+
+Milestone 2 (single-device mode) is in progress on branch `milestone-2-single-device`.
 
 Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, and the derived values in `derive.ts`. `timing.ts` and `automatic.ts` are internal.
 
 Agents in `.claude/agents/`: `test-writer` writes tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 
 Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done.
+
+### Follow-ups from PR #1 (for later)
+
+Minor findings from milestone 1's final review that are not fixed yet. The numbers are the PR's; finding 4 was done in 2ea4297.
+
+- **1. Test: a pool raise brings a skipped speech back.** No test fails if applying a settings change never removes a skip.
+- **2. Test: a skip before the current position stays after a settings change.** No test fails if the reducer's settings update drops that check.
+- **3. Test: the time-mode lock during the first speech.** The pool lock now rejects the existing test's mid-speech change first, so no test fails if the mode lock only looks at speeches that have ended. Fix: switch from interactive to individual mode during the first speech.
+- **5. Wording: an undo can bypass the pool lock.** SPEC.md's pool-lock sentence (Debate setup), its Interactive mode bullet and the `poolRemainingMs` comment in `derive.ts` say the speaking team's pool cannot change during its speech. An undo can still bring such a change in; these places need the caveat the never-skips paragraph already has.
+- **6. Test name.** "an undo cannot turn an accepted change into a skip behind the current position" (`interactive-mode.test.ts`) checks a speech *at* the current position, and sits in its own nested `describe`. Rename it and move it.
 
 ## Commands
 
