@@ -13,6 +13,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "check": "pnpm typecheck && pnpm test",
-    "e2e": "pnpm --filter @debate-timer/e2e e2e"
+    "e2e": "pnpm --filter @debate-timer/e2e e2e",
+    "deploy": "pnpm --filter @debate-timer/web run deploy",
+    "wrangler": "pnpm --filter @debate-timer/web exec wrangler"
   }
 }

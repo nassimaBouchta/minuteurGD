@@ -1,0 +1,15 @@
+// Cloudflare deployment for the club release (SPEC.md "Build plan"):
+// Workers static assets serve the built app, with no Worker script and no
+// Durable Objects, so every request is a free static-asset request. From
+// milestone 4, apps/worker takes this over and adds the relay.
+// Deploy from the repository root with `pnpm run deploy` (see README.md).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "minuteur-gd",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // An address that is not a file, such as /admin, gets index.html, and the app's router takes over.
+    "not_found_handling": "single-page-application"
+  }
+}
