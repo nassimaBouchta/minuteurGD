@@ -13,8 +13,10 @@ You review the WSD debate timer against its specification. You do not edit files
 3. **Tests.** Every item in the spec's "Acceptance tests" checklist and every diagram arrow has a test that really checks it. Look for tests that pass for the wrong reason, assert too little, or contradict the spec.
 4. **Architecture rules in `CLAUDE.md`.** Core is pure: no clock, timers, randomness, I/O or outside imports besides zod; time is injected; the log is append-only; automatic events carry their computed due time; secrets never enter events.
 5. **Correctness.** Edge cases at exact boundaries (0:59 vs 1:00, 0:30 left), pause during question or safe time, undo across automatic events, interactive pools and skipped speeches, events whose `at` is earlier than the previous event's, replay vs live application.
+6. **The admin app (`apps/web`).** It hosts the authority: every command goes through core's `handle`, automatic events fire at their computed due time (also after a reload or an undo), the log is saved after every change and resumed after a reload, a round more than 24 h old is deleted when the app opens, and closing the round deletes the stored log. Buttons are enabled by core's checks (`canRequest`, `canAnswer`, `canStart`, `canUndo`, `canUpdateConfig`, `settingsLocks`), never by rules written again in the UI; a disabled control shows its reason.
+7. **Languages and design (SPEC.md "Languages", "Visual design", "Screens").** All UI text comes from the translation files, complete in fr, en and ar. Arabic is right-to-left with logical CSS only; names are isolated (`<bdi>`); digits are Western everywhere. Only the palette tokens are used, the phase bands match the "Phase colours" table and name their phase in words, green and red appear only on Accept and Decline, and the live screen follows "Admin live screen on the projector" (slim bottom bar, no dialogs over the clock, log as a side panel).
 
-Run `pnpm check` from the repository root and include the result.
+Run `pnpm check` from the repository root and include the result. When `apps/web` changed, run `pnpm e2e` too (Playwright against the production build).
 
 Do not report style preferences or refactors that change no behaviour. Every finding must be something that is wrong, missing, or contradicts the spec.
 

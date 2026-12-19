@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/*
+ * SPEC.md "Visual design": the only colours the app may use. Tailwind's
+ * default palette is removed, so a class like `bg-red-500` or `text-white`
+ * does not exist and every colour comes from this table.
+ */
+@theme {
+  --color-*: initial;
+  --color-bg: #ffffff;
+  --color-ink: #2c1200;
+  --color-accent: #e4a77c;
+  --color-accent-soft: #f2d3be;
+  --color-on-ink: #ffffff;
+  --color-accept: #0b3317;
+  --color-decline: #7e2126;
+
+  /*
+   * Bundled with the app (see main.tsx), so nothing is fetched from a CDN.
+   * Inter covers Latin and every digit, with tabular figures for the clock;
+   * Noto Sans Arabic covers Arabic script.
+   */
+  --font-*: initial;
+  --font-sans: "Inter Variable", "Noto Sans Arabic Variable", sans-serif;
+}
+
+@layer base {
+  html {
+    @apply bg-bg font-sans text-ink;
+  }
+}
