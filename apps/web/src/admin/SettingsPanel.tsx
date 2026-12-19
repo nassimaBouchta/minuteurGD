@@ -26,7 +26,7 @@ export function SettingsPanel({
     <SetupFormView
       mode="edit"
       initial={initial}
-      locks={settingsLocks(state, now)}
+      running={{ config, locks: settingsLocks(state, now) }}
       onCancel={onDone}
       onSubmit={(next) => {
         // Saving without a change adds nothing to the log.

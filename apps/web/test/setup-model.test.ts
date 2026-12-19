@@ -123,10 +123,35 @@ describe("field errors", () => {
     });
   });
 
-  it("keeps a pool above what its team has already used", () => {
-    const form = { ...filled(), timeMode: "interactive" as const, pools: { prop: "5:00", opp: "5:01" } };
-    expect(checkForm(form, { prop: 300_000, opp: 300_000 }).errors).toEqual({ "pools.prop": { key: "poolAbove", time: "5:00" } });
-    expect(checkForm(form, { prop: null, opp: 300_000 }).errors).toEqual({});
+  describe("while the round runs", () => {
+    const interactive = (pools: SetupForm["pools"]): SetupForm => ({ ...filled(), timeMode: "interactive", pools });
+    const config = configOf(interactive({ prop: "8:00", opp: "8:00" }));
+    const running = (prop: number | null, opp: number | null) => ({ config, locks: { poolAboveMs: { prop, opp } } });
+
+    it("keeps a changed pool above what its team has already used", () => {
+      const form = interactive({ prop: "5:00", opp: "5:01" });
+      expect(checkForm(form, running(300_000, 300_000)).errors).toEqual({ "pools.prop": { key: "poolAbove", time: "5:00" } });
+      expect(checkForm(form, running(null, 300_000)).errors).toEqual({});
+    });
+
+    it("accepts a pool left as it is, even at or below what its team has used", () => {
+      // An undo can bring back a time use above a pool lowered earlier; core
+      // does not check a pool that does not change, so the form must not either.
+      const form = interactive({ prop: "8:00", opp: "8:00" });
+      form.teams.prop.name = "Lycée Averroès";
+      expect(checkForm(form, running(480_000, 500_000)).errors).toEqual({});
+      expect(checkForm({ ...form, pools: { prop: "7:59", opp: "8:00" } }, running(480_000, 500_000)).errors).toEqual({
+        "pools.prop": { key: "poolAbove", time: "8:00" },
+      });
+    });
+
+    it("checks every pool when the round switches to interactive mode", () => {
+      const individual = configOf(filled());
+      const form = interactive({ prop: "8:00", opp: "8:00" });
+      expect(checkForm(form, { config: individual, locks: { poolAboveMs: { prop: 480_000, opp: null } } }).errors).toEqual({
+        "pools.prop": { key: "poolAbove", time: "8:00" },
+      });
+    });
   });
 
   it("uses the spec's placeholder safe time by default", () => {

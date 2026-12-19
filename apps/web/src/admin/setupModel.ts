@@ -109,16 +109,20 @@ export function formFromConfig(config: DebateConfig): SetupForm {
   };
 }
 
+/** While the round runs: the config it runs with, and settingsLocks' pool floors. */
+export interface RunningRound {
+  config: DebateConfig;
+  locks: Pick<SettingsLocks, "poolAboveMs">;
+}
+
 /**
  * The config the form describes, or the errors that stop it. Speech lengths
  * are checked in individual mode only and pools in interactive mode only,
- * since only those fields are shown. `poolAboveMs` comes from settingsLocks
- * while the round runs: a team's new pool must be more than it.
+ * since only those fields are shown. While the round runs, a team's pool
+ * that changes must be more than its floor in `running.locks`; a pool left
+ * as it is passes, as in core's canUpdateConfig.
  */
-export function checkForm(
-  form: SetupForm,
-  poolAboveMs: SettingsLocks["poolAboveMs"] = { prop: null, opp: null },
-): { config: DebateConfig | null; errors: FieldErrors } {
+export function checkForm(form: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const interactive = form.timeMode === "interactive";
 
@@ -154,8 +158,9 @@ export function checkForm(
     SIDES.map((side) => {
       const id = `pools.${side}` as const;
       const ms = duration(id, form.pools[side], interactive);
-      const above = poolAboveMs[side];
-      if (interactive && ms !== undefined && errors[id] === undefined && above !== null && ms <= above) {
+      const above = running?.locks.poolAboveMs[side] ?? null;
+      const unchanged = running?.config.timeMode === "interactive" && running.config.teamPoolMs?.[side] === ms;
+      if (interactive && ms !== undefined && errors[id] === undefined && above !== null && !unchanged && ms <= above) {
         errors[id] = { key: "poolAbove", time: formatClock(above) };
       }
       return [side, ms ?? 0];

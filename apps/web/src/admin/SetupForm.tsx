@@ -16,8 +16,8 @@ const TIME_MODES: readonly TimeMode[] = ["individual", "interactive"];
 export interface SetupFormProps {
   mode: "create" | "edit";
   initial: SetupForm;
-  /** While the round runs: the fields the authority would reject a change to. */
-  locks?: SettingsLocks;
+  /** While the round runs: its config, and the fields the authority would reject a change to. */
+  running?: { config: DebateConfig; locks: SettingsLocks };
   /** Create mode: the screen switches language as the admin picks one. */
   onLanguageChange?: (language: Language) => void;
   /** Sends the config; returns the rejection, if any. */
@@ -25,13 +25,14 @@ export interface SetupFormProps {
   onCancel?: () => void;
 }
 
-export function SetupFormView({ mode, initial, locks, onLanguageChange, onSubmit, onCancel }: SetupFormProps) {
+export function SetupFormView({ mode, initial, running, onLanguageChange, onSubmit, onCancel }: SetupFormProps) {
+  const locks = running?.locks;
   const t = useT();
   const id = useId();
   const [form, setForm] = useState(initial);
   const [showErrors, setShowErrors] = useState(false);
   const [rejection, setRejection] = useState<RejectionReason | null>(null);
-  const { config, errors } = checkForm(form, locks?.poolAboveMs);
+  const { config, errors } = checkForm(form, running);
   const interactive = form.timeMode === "interactive";
 
   const errorText = (error: FieldErrorValue | undefined): ReactNode =>
