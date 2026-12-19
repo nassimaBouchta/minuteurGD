@@ -49,7 +49,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
   const config = state.config;
   if (config === null || state.closed) return null;
 
-  const view = liveView(state, authority.log, now);
+  const view = liveView(authority, now);
   const send = (command: Command) => setMessage(host.send(command));
   const pois = view.requests.length > 0;
   const settings = canUpdateConfig(state, now, config);

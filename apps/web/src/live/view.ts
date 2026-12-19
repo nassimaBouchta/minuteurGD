@@ -15,8 +15,9 @@ import {
   remainingMs,
   safeLeftMs,
   settle,
+  tick,
 } from "@debate-timer/core";
-import type { Answer, Check, DebateConfig, PhaseInfo, PoiStatus, RoundEvent, RoundState, SpeechSlot, TeamSide } from "@debate-timer/core";
+import type { Answer, Authority, Check, DebateConfig, PhaseInfo, PoiStatus, SpeechSlot, TeamSide } from "@debate-timer/core";
 import { bandOf } from "./band.ts";
 import type { BandKind } from "./band.ts";
 
@@ -70,8 +71,8 @@ export function speakerName(config: DebateConfig, speakerId: string): string {
   return speakerId;
 }
 
-export function liveView(state: RoundState, log: readonly RoundEvent[], now: number): LiveView {
-  const s = settle(state, now);
+export function liveView(authority: Authority, now: number): LiveView {
+  const s = settle(authority.state, now);
   const config = s.config;
   const info = phase(s, now);
   const slot = currentSlot(s);
@@ -120,7 +121,9 @@ export function liveView(state: RoundState, log: readonly RoundEvent[], now: num
     popups,
     requests,
     start: speech === null && slot !== null ? canStart(s, now) : null,
-    undo: canUndo(log) ? { ok: true } : { ok: false, reason: "NOTHING_TO_UNDO" },
+    // On the log as handle sees it: with the automatic events already due
+    // (a 0:00 the host's timer has not fired yet makes the Start final).
+    undo: canUndo(tick(authority, now).authority.log) ? { ok: true } : { ok: false, reason: "NOTHING_TO_UNDO" },
     finished: info.phase === "finished",
   };
 }

@@ -20,7 +20,7 @@ class Round {
     this.authority = result.authority;
   }
   view(at: number) {
-    return liveView(this.authority.state, this.authority.log, at);
+    return liveView(this.authority, at);
   }
 }
 
@@ -43,6 +43,16 @@ describe("liveView", () => {
       undo: NOT("NOTHING_TO_UNDO"),
       finished: false,
     });
+  });
+
+  it("just after 0:00, before the timer has ended the speech: Undo is disabled, as handle would reject it", () => {
+    const round = new Round();
+    round.send({ type: "START_SPEECH", slotId: "prop-1st" }, T0);
+    const at = T0 + 8 * 60_000 + 20;
+    expect(round.authority.log.at(-1)?.type).toBe("SPEECH_STARTED");
+    expect(round.view(at).undo).toEqual(NOT("NOTHING_TO_UNDO"));
+    expect(handle(round.authority, { from: { role: "admin" }, command: { type: "UNDO" } }, at).rejection).toBe("NOTHING_TO_UNDO");
+    expect(round.view(T0 + 8 * 60_000 - 20).undo).toEqual(OK);
   });
 
   it("in opening protected time: the opponents' Request POI buttons say why they are disabled", () => {
