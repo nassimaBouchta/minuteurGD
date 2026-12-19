@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button, Field, FieldError, isolate, Reason, Select, TextInput } from "../components/ui.tsx";
 import { fillText, LANGUAGES, useT } from "../i18n/index.tsx";
-import { checkForm, LENGTH_FIELDS, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool } from "./setupModel.ts";
+import { checkForm, LENGTH_FIELDS, poolShown, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool } from "./setupModel.ts";
 import type { FieldError as FieldErrorValue, FieldId, SetupForm, TeamForm } from "./setupModel.ts";
 
 const TIME_MODES: readonly TimeMode[] = ["individual", "interactive"];
@@ -203,7 +203,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                     dir="ltr"
                     inputMode="numeric"
                     className="max-w-40 tabular-nums"
-                    value={form.pools[side]}
+                    value={poolShown(form, side, running)}
                     disabled={locked}
                     invalid={invalid(`pools.${side}`)}
                     onChange={(e) => update((f) => withPool(f, side, e.target.value))}

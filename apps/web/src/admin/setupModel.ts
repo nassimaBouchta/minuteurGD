@@ -143,19 +143,35 @@ export function withPool(form: SetupForm, side: TeamSide, value: string): SetupF
   return { ...form, pools: { ...form.pools, [side]: value }, poolTyped: { ...form.poolTyped, [side]: true } };
 }
 
-/** While the round runs: the config it runs with, and settingsLocks' pool floors. */
+/** While the round runs: the config it runs with, and settingsLocks' pool locks and floors. */
 export interface RunningRound {
   config: DebateConfig;
-  locks: Pick<SettingsLocks, "poolAboveMs">;
+  locks: Pick<SettingsLocks, "pools" | "poolAboveMs">;
+}
+
+/** The round's pool for `side` while it is locked (its team is speaking), else undefined. */
+function lockedPoolMs(side: TeamSide, running: RunningRound | undefined): number | undefined {
+  return running?.locks.pools[side] === true ? running.config.teamPoolMs?.[side] : undefined;
+}
+
+/**
+ * What a pool field shows. A locked pool shows the round's pool, and the
+ * form sends that value, whatever the field held when the lock began (for
+ * example a pool recalculated from the lengths just before a Start).
+ */
+export function poolShown(form: SetupForm, side: TeamSide, running?: RunningRound): string {
+  const locked = lockedPoolMs(side, running);
+  return locked === undefined ? form.pools[side] : formatClock(locked);
 }
 
 /**
  * The config the form describes, or the errors that stop it. The lengths are
  * checked in both modes, since both show them; pools in interactive mode
  * only. Every regular speech gets the speech length and POIs, both replies
- * the reply length and no POIs. While the round runs, a team's pool that
- * changes must be more than its floor in `running.locks`; a pool left as it
- * is passes, as in core's canUpdateConfig.
+ * the reply length and no POIs. While the round runs, a locked pool keeps
+ * the round's value, and a team's pool that changes must be more than its
+ * floor in `running.locks`; a pool left as it is passes, as in core's
+ * canUpdateConfig.
  */
 export function checkForm(form: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
@@ -193,6 +209,8 @@ export function checkForm(form: SetupForm, running?: RunningRound): { config: De
   const pools = Object.fromEntries(
     SIDES.map((side) => {
       const id = `pools.${side}` as const;
+      const lockedMs = lockedPoolMs(side, running);
+      if (interactive && lockedMs !== undefined) return [side, lockedMs];
       const ms = duration(id, form.pools[side], interactive);
       const above = running?.locks.poolAboveMs[side] ?? null;
       const unchanged = running?.config.timeMode === "interactive" && running.config.teamPoolMs?.[side] === ms;

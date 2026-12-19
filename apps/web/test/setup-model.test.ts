@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createWsdConfig, DEFAULT_SAFE_MS, validateConfig } from "@debate-timer/core";
 import type { DebateConfig } from "@debate-timer/core";
-import { checkForm, defaultForm, formFromConfig, withLength, withPool } from "../src/admin/setupModel.ts";
+import { checkForm, defaultForm, formFromConfig, poolShown, withLength, withPool } from "../src/admin/setupModel.ts";
 import type { SetupForm } from "../src/admin/setupModel.ts";
 
 const NAMES = {
@@ -157,7 +157,8 @@ describe("field errors", () => {
   describe("while the round runs", () => {
     const interactive = (pools: SetupForm["pools"]): SetupForm => ({ ...filled(), timeMode: "interactive", pools });
     const config = configOf(interactive({ prop: "8:00", opp: "8:00" }));
-    const running = (prop: number | null, opp: number | null) => ({ config, locks: { poolAboveMs: { prop, opp } } });
+    const UNLOCKED = { prop: false, opp: false };
+    const running = (prop: number | null, opp: number | null) => ({ config, locks: { pools: UNLOCKED, poolAboveMs: { prop, opp } } });
 
     it("keeps a changed pool above what its team has already used", () => {
       const form = interactive({ prop: "5:00", opp: "5:01" });
@@ -179,9 +180,21 @@ describe("field errors", () => {
     it("checks every pool when the round switches to interactive mode", () => {
       const individual = configOf(filled());
       const form = interactive({ prop: "8:00", opp: "8:00" });
-      expect(checkForm(form, { config: individual, locks: { poolAboveMs: { prop: 480_000, opp: null } } }).errors).toEqual({
+      expect(checkForm(form, { config: individual, locks: { pools: UNLOCKED, poolAboveMs: { prop: 480_000, opp: null } } }).errors).toEqual({
         "pools.prop": { key: "poolAbove", time: "8:00" },
       });
+    });
+
+    it("shows and sends the round's value for a locked pool, whatever the field holds", () => {
+      // The pool was recalculated from the lengths, then its team started speaking.
+      const form = interactive({ prop: "9:30", opp: "9:30" });
+      const locked = { config, locks: { pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
+      expect(poolShown(form, "prop", locked)).toBe("8:00");
+      expect(poolShown(form, "opp", locked)).toBe("9:30");
+      const { config: next, errors } = checkForm(form, locked);
+      expect(errors).toEqual({});
+      expect(next?.teamPoolMs).toEqual({ prop: 8 * MIN, opp: 9.5 * MIN });
+      expect(checkForm({ ...form, pools: { prop: "nope", opp: "9:30" } }, locked).errors).toEqual({});
     });
   });
 
