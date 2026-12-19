@@ -8,7 +8,9 @@ A mobile-first web app that runs the clock for a World Schools Debate round. The
 
 Milestone 1 (core package) is merged into `main` (PR #1). Every acceptance test and every state-diagram arrow has a test.
 
-Milestone 2 (single-device mode) is implemented on branch `milestone-2-single-device` and is in review as a pull request: the admin screen runs a whole round on one laptop, POIs included, in French, English and Arabic. Milestone 3 (projected layout) starts once it is merged.
+Milestone 2 (single-device mode) is merged into `main` (PR #2): the admin screen runs a whole round on one laptop, POIs included, in French, English and Arabic.
+
+**Change of plan:** this single-device version goes to the owner's debate club for testing before milestones 3–6 are decided. Branch `club-release` adds a simpler time setup (one speech length and one reply length), offline loading with `vite-plugin-pwa` (brought forward from milestone 6) and a static deployment to Cloudflare Workers (static assets, no Durable Objects). Milestones 3–6 are on hold until the owner decides, after the club's testing.
 
 Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, the derived values in `derive.ts`, and `canUpdateConfig`/`settingsLocks` in `settings.ts` for the settings form. `timing.ts` and `automatic.ts` are internal.
 
@@ -20,7 +22,7 @@ The admin app (`apps/web`):
 
 Agents in `.claude/agents/`: `test-writer` writes core tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 
-Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done.
+Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done. The club release is an agreed exception to that order.
 
 ### Follow-ups from PR #1 (for later)
 
