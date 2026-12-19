@@ -15,6 +15,7 @@
     "@debate-timer/core": "workspace:*",
     "@fontsource-variable/inter": "catalog:",
     "@fontsource-variable/noto-sans-arabic": "catalog:",
+    "idb": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-router": "catalog:"
