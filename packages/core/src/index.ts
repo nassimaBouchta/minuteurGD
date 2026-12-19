@@ -4,3 +4,4 @@ export * from "./derive.ts";
 export * from "./reducer.ts";
 export * from "./authority.ts";
 export * from "./schemas.ts";
+export * from "./settings.ts";

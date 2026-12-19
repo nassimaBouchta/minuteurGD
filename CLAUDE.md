@@ -10,7 +10,7 @@ Milestone 1 (core package) is merged into `main` (PR #1). Every acceptance test 
 
 Milestone 2 (single-device mode) is in progress on branch `milestone-2-single-device`.
 
-Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, and the derived values in `derive.ts`. `timing.ts` and `automatic.ts` are internal.
+Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, the derived values in `derive.ts`, and `canUpdateConfig`/`settingsLocks` in `settings.ts` for the settings form. `timing.ts` and `automatic.ts` are internal.
 
 Agents in `.claude/agents/`: `test-writer` writes tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 

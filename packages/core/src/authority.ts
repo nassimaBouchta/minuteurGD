@@ -5,20 +5,19 @@ import { ADMIN, AUTO, validateConfig } from "./config.ts";
 import { automaticBody, nextAutomatic } from "./automatic.ts";
 import { canAnswer, canRequest, canStart } from "./derive.ts";
 import { apply, canUndo, initialState, replay } from "./reducer.ts";
+import { canUpdateConfig } from "./settings.ts";
 import { parseCommandRequest } from "./schemas.ts";
-import { SIDES, slotOf, teamOf } from "./timing.ts";
+import { slotOf, teamOf } from "./timing.ts";
 import type {
   Actor,
   Answer,
   Authority,
   CommandRequest,
   CommandType,
-  DebateConfig,
   EventBody,
   HandleResult,
   RejectionReason,
   RoundEvent,
-  RoundState,
   TickResult,
   Tokens,
 } from "./types.ts";
@@ -155,16 +154,11 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
   const slot = slotOf(state);
 
   switch (command.type) {
-    case "UPDATE_CONFIG":
-      if (
-        validateConfig(command.config).length > 0 ||
-        !compatible(state, config, command.config) ||
-        !poolChangesAllowed(state, config, command.config) ||
-        (anySpeechStarted(state) && command.config.timeMode !== config.timeMode)
-      ) {
-        return reject("INVALID_COMMAND");
-      }
+    case "UPDATE_CONFIG": {
+      const check = canUpdateConfig(state, now, command.config);
+      if (!check.ok) return reject(check.reason);
       return accept({ type: "CONFIG_UPDATED", config: command.config });
+    }
 
     case "CLAIM_NAME": {
       if (from.role !== "debater") return reject("INVALID_COMMAND");
@@ -240,51 +234,4 @@ function decide(authority: Authority, raw: CommandRequest, now: number): Decisio
     case "CLOSE_ROUND":
       return accept({ type: "ROUND_CLOSED" });
   }
-}
-
-/**
- * A config change keeps the round's structure: the same speech ids in the
- * same order, each for the same team; the same speaker ids on each team, in
- * the same order; and the same speaker for the running speech and every
- * speech before it (between speeches, every speech before the next one).
- */
-function compatible(state: RoundState, current: DebateConfig, next: DebateConfig): boolean {
-  if (next.speeches.length !== current.speeches.length) return false;
-  const started = state.speech === null ? state.speechIndex : state.speechIndex + 1;
-  const sameSlots = current.speeches.every((slot, i) => {
-    const other = next.speeches[i];
-    if (other === undefined || other.id !== slot.id || other.team !== slot.team) return false;
-    return i >= started || other.speakerId === slot.speakerId;
-  });
-  const sameSpeakers = (["prop", "opp"] as const).every((side) => {
-    const a = current.teams[side].speakers.map((s) => s.id);
-    const b = next.teams[side].speakers.map((s) => s.id);
-    return a.length === b.length && a.every((id, i) => id === b[i]);
-  });
-  return sameSlots && sameSpeakers;
-}
-
-/** Whether a speech is running or the round has moved past the first speech. The time mode is locked from then on. */
-function anySpeechStarted(state: RoundState): boolean {
-  return state.speech !== null || state.speechIndex > 0;
-}
-
-/**
- * In interactive mode, a config change may set a team's pool only when that
- * team is not speaking: the speaking team's pool is locked until its speech
- * ends, paused or not. It must also leave the pool above what the team has
- * used while the team still has a speech to give: one that has not started
- * and is not skipped. A team whose pool size does not change is not checked.
- */
-function poolChangesAllowed(state: RoundState, current: DebateConfig, next: DebateConfig): boolean {
-  const pools = next.teamPoolMs;
-  if (next.timeMode !== "interactive" || pools === undefined) return true;
-  const from = state.speech === null ? state.speechIndex : state.speechIndex + 1;
-  const speaking = state.speech === null ? null : (slotOf(state)?.team ?? null);
-  return SIDES.every((team) => {
-    if (current.timeMode === next.timeMode && current.teamPoolMs?.[team] === pools[team]) return true;
-    if (team === speaking) return false;
-    const toGive = next.speeches.some((slot, i) => i >= from && slot.team === team && !state.skipped.includes(slot.id));
-    return !toGive || pools[team] > state.poolUsedMs[team];
-  });
 }
