@@ -105,7 +105,7 @@ export const fr: Messages = {
     pois: "Points d'information",
     create: "Créer le débat",
     save: "Enregistrer",
-    cancel: "Annuler",
+    cancel: "Fermer sans enregistrer",
     error: {
       required: "Obligatoire",
       duration: "Saisissez une durée au format m:ss, par exemple 8:00",
