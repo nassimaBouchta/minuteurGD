@@ -3,7 +3,7 @@
 // wait for, so setup leads straight to live control; the lobby with its QR
 // code arrives with the phones (milestone 5).
 import type { DebateConfig, Language, RejectionReason } from "@debate-timer/core";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { browserLanguage, LanguageScope } from "../i18n/index.tsx";
 import { browserEnvironment } from "../round/browser.ts";
 import { createRoundHost, openStoredRound } from "../round/host.ts";
@@ -35,9 +35,14 @@ export function AdminPage() {
     };
   }, [env]);
 
+  const closed = useCallback((roundLanguage: Language) => {
+    setLanguage(roundLanguage);
+    setView({ kind: "setup" });
+  }, []);
+
   if (view.kind === "loading") return null;
 
-  if (view.kind === "live") return <LiveScreen host={view.host} />;
+  if (view.kind === "live") return <LiveScreen host={view.host} onClosed={closed} />;
 
   const create = (config: DebateConfig): RejectionReason | null => {
     const host = createRoundHost(env);
