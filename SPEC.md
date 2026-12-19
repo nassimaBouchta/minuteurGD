@@ -100,7 +100,7 @@ The admin picks one language for the whole round: French, English or Arabic, the
 | 7 | Opposition reply | Opp | Reply length | No |
 | 8 | Proposition reply | Prop | Reply length | No |
 
-The order is fixed in v1. Two settings give every speech its length: the speech length sets the six regular speeches of both teams, and the reply length sets both replies (see Timing settings). POIs are always allowed in the regular speeches and never in the replies; there is no setting for them.
+The order is fixed in v1. Two settings give every speech its length: the speech length sets the six regular speeches of both teams, and the reply length sets both replies (see Timing settings). POIs are always allowed in the regular speeches and never in the replies; the setup form and the settings panel have no setting for them.
 
 The config keeps a length and a POI flag for each speech (see Config shape): the setup form writes the speech length into every regular speech and the reply length into both replies, with POIs on for regular speeches and off for replies. In interactive mode, speeches draw from the team pools instead of their own lengths (see Time modes).
 
