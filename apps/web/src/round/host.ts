@@ -144,8 +144,8 @@ export function createRoundHost(env: HostEnvironment, authority: Authority = cre
 /**
  * Resumes the round stored on this device, if there is one. A round whose
  * last event is more than 24 h old, or that was closed, is deleted instead
- * (SPEC.md "Components", Admin app), and so is one this version cannot read:
- * its age is unknown, so it would otherwise stay for ever. Automatic events
+ * (SPEC.md "Components", Admin app), and so is one this version cannot read
+ * or run (no round created): it would otherwise stay, unusable. Automatic events
  * that fell due while the page was closed are emitted with their computed
  * due time as `at`.
  */
@@ -154,7 +154,7 @@ export async function openStoredRound(env: HostEnvironment): Promise<RoundHost |
   if (raw === undefined || raw === null) return null;
   const stored = readStoredRound(raw);
   const authority = stored === null ? null : restore(stored);
-  if (stored === null || authority === null || isExpired(stored.log, env.now()) || authority.state.closed) {
+  if (stored === null || authority === null || authority.state.config === null || isExpired(stored.log, env.now()) || authority.state.closed) {
     await env.store.clear();
     return null;
   }

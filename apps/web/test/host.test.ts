@@ -296,6 +296,19 @@ describe("saving and resuming", () => {
     expect(await openStoredRound(new ManualEnvironment())).toBeNull();
   });
 
+  it("deletes a stored log that reads back but has no round to run", async () => {
+    const { env, host } = newRound();
+    ok(host, { type: "START_SPEECH", slotId: "prop-1st" });
+    await host.flushed();
+    host.dispose();
+    const stored = env.store.stored;
+    if (stored === null) throw new Error("nothing saved");
+    env.store.stored = { ...stored, log: stored.log.slice(1) }; // without ROUND_CREATED
+    expect(readStoredRound(JSON.parse(JSON.stringify(env.store.stored)))).not.toBeNull();
+    expect(await openStoredRound(env)).toBeNull();
+    expect(env.store.stored).toBeNull();
+  });
+
   it("deletes a stored value it cannot read, so it does not stay for ever", async () => {
     for (const value of [{ log: [{ type: "NOPE" }], tokens: {} }, "x", { log: [] }]) {
       const env = new ManualEnvironment();
