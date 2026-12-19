@@ -16,9 +16,11 @@ Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the au
 
 The admin app (`apps/web`):
 - `src/round/host.ts` hosts the authority: core's `handle`/`tick`, a timer set for `nextAutomatic`'s due time, and a save of the log after every change (`store.ts`, IndexedDB). Its clock, timer and storage are passed in, so tests drive them by hand.
-- `src/admin/setupModel.ts` (form ⇄ config) and `src/live/view.ts` (what the live screen shows) are pure and unit-tested; the components only draw. Buttons follow core's checks (`canRequest`, `canAnswer`, `canStart`, `canUndo`, `canUpdateConfig`, `settingsLocks`), never rules written again in the UI.
+- `src/admin/setupModel.ts` (form ⇄ config) and `src/live/view.ts` (what the live screen shows) are pure and unit-tested; the components only draw. The form has one speech length and one reply length, written into every slot by `createWsdConfig`, and each team's pool follows 3 × speech + reply until typed. Its defaults (5:00, 2:00) are `FORM_SPEECH_MS`/`FORM_REPLY_MS` in `setupModel.ts`; core's `DEFAULT_SPEECH_MS`/`DEFAULT_REPLY_MS` stay at the WSD 8:00/4:00 that the acceptance tests use. Buttons follow core's checks (`canRequest`, `canAnswer`, `canStart`, `canUndo`, `canUpdateConfig`, `settingsLocks`), never rules written again in the UI.
 - UI text: `src/i18n/en.ts` defines the keys, and `fr.ts` and `ar.ts` are typed against it. Arabic terms agreed with the owner: الحكومة (Proposition), المعارضة (Opposition), مداخلة (POI).
 - Colours: only the seven tokens in `src/styles.css`; Tailwind's default palette is removed. Fonts are bundled from `@fontsource-variable` (Inter, Noto Sans Arabic), never loaded from a CDN.
+- Offline loading: `vite.config.ts` sets up `vite-plugin-pwa`. Its service worker caches every built file, all font subsets included, and a new version is used from the next reload; the page never reloads itself. Off in `pnpm dev`.
+- Deployment: `wrangler.jsonc` serves `dist` as Workers static assets (Worker `minuteur-gd`, no script). It moves to `apps/worker` at milestone 4. See README.md "Deploy".
 
 Agents in `.claude/agents/`: `test-writer` writes core tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 
@@ -47,15 +49,18 @@ pnpm dev                                           # admin app at http://localho
 pnpm build && pnpm preview                         # the production build, as run on the laptop at a real round
 pnpm e2e                                           # Playwright tests against the production build: run too when apps/web changes
 pnpm --filter @debate-timer/e2e exec playwright install chromium               # once, before the first pnpm e2e
+pnpm build && pnpm wrangler deploy --dry-run       # checks the Cloudflare config, no login needed
+pnpm build && pnpm wrangler dev                    # serves the build locally as Cloudflare would (http://localhost:8787)
+pnpm run deploy                                    # builds and deploys to Cloudflare: only when the owner asks
 ```
 
-Later milestones: `wrangler dev` runs the Worker and its Durable Objects locally, and `wrangler deploy` deploys.
+Never run `pnpm run deploy` or `wrangler deploy` unless the owner asks for it; the owner logs in to Cloudflare (`pnpm wrangler login`). `pnpm deploy` (without `run`) is a built-in pnpm command, not this script. From milestone 4, `wrangler dev` also runs the Worker and its Durable Objects locally.
 
 ## Layout
 
 ```
 packages/core/   types, rules, reducer, derived values, command validation, tests  (milestone 1)
-apps/web/        React + Vite: /admin (milestone 2); /join/:code, /round/:code   (milestone 5)
+apps/web/        React + Vite: /admin (milestone 2); /join/:code, /round/:code   (milestone 5); wrangler.jsonc until milestone 4
 apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per round (milestone 4)
 e2e/             Playwright: admin, and phones from milestone 5, as browser contexts
 ```
@@ -93,7 +98,7 @@ e2e/             Playwright: admin, and phones from milestone 5, as browser cont
 - Tests live in `packages/core/test/`.
 - Web unit tests live in `apps/web/test/` and run in Node: no DOM and no fake timers (the round host takes its clock and timer as parameters).
 - `apps/web/test/guards.test.ts` fails on physical left/right CSS, UI text written into components, `Intl`/`toLocaleString`, and anything loaded from another site. Like core's purity test, never weaken it to make code pass.
-- End-to-end tests use Playwright in `e2e/`, against the production build. `page.clock` is paused at a fixed time, so a whole speech runs in a second and boundaries are exact. From milestone 5, several browser contexts play admin and phones.
+- End-to-end tests use Playwright in `e2e/`, against the production build. `page.clock` is paused at a fixed time, so a whole speech runs in a second and boundaries are exact. `offline.spec.ts` takes the browser offline after one visit and checks that every request is served by the service worker. From milestone 5, several browser contexts play admin and phones.
 
 ## Open questions (ask before building what depends on them)
 
