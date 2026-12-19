@@ -8,7 +8,7 @@ This is the **club test version**: the whole round runs on one laptop, and the a
 
 - **Open the app once with internet** on the laptop that will run the round, before the round. After that, it opens and reloads without internet, fonts included.
 - **Use one tab.** Two tabs on the same laptop would each run their own clock.
-- **Nothing is lost on a reload.** The round is saved on the laptop after every change, so a reload or a reopened tab picks it up where it was. It is deleted when you close the round, or 24 h after its last event.
+- **Nothing is lost on a reload.** The round is saved on the laptop after every change, so a reload or a reopened tab picks it up where it was. It is deleted when you close the round. A round nobody closes is deleted the next time the app opens, if its last event is more than 24 h old.
 - **Updates never interrupt a round.** After a new version is deployed, the laptop downloads it in the background the next time it opens the app online, and uses it from the reload after that. The page never reloads by itself. To be sure you have the latest version, open the app online and reload once before the round.
 
 ## Development
