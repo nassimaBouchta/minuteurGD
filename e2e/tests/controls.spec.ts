@@ -1,0 +1,93 @@
+// The admin's overrides (SPEC.md "Admin overrides"), saving and resuming the
+// round, and closing it.
+import { expect, test } from "@playwright/test";
+import { ALI, clock, control, controls, createRound, endSpeech, expectBand, popup, requestButton, wait } from "./helpers.ts";
+
+test("pause freezes everything; opening protected time is counted in speaking time", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  await wait(page, 30_000);
+  await control(page, "Pause").click();
+  await expectBand(page, "paused");
+  await wait(page, 60_000);
+  await expect(clock(page)).toHaveText("7:30");
+  await expect(requestButton(page, ALI)).toBeDisabled();
+  await control(page, "Resume").click();
+  await expectBand(page, "protected");
+  await wait(page, 29_999);
+  await expectBand(page, "protected");
+  await wait(page, 1);
+  await expectBand(page, "open");
+});
+
+test("End speech asks for confirmation inline, and Cancel keeps the speech running", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  await wait(page, 20_000);
+  await control(page, "End speech").click();
+  await expect(controls(page)).toContainText("End this speech?");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await control(page, "Cancel").click();
+  await expectBand(page, "protected");
+  await endSpeech(page);
+  await expectBand(page, "waiting");
+  await expect(page.getByTestId("speech")).toHaveText("1st Opposition");
+});
+
+test("Undo after a mis-tapped Accept restores the popup and the clock", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  await wait(page, 60_000);
+  await requestButton(page, ALI).click();
+  await wait(page, 5_000);
+  await popup(page, "opp-1").getByRole("button", { name: "Accept" }).click();
+  await expectBand(page, "question");
+  await wait(page, 5_000);
+  await control(page, "Undo").click();
+  await expectBand(page, "open");
+  await expect(popup(page, "opp-1")).toHaveAttribute("data-status", "pending");
+  // As if Accept was never tapped: the clock ran the whole time.
+  await expect(clock(page)).toHaveText("6:50");
+});
+
+test("a reload during question time resumes the round where it was", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  await wait(page, 60_000);
+  await requestButton(page, ALI).click();
+  await popup(page, "opp-1").getByRole("button", { name: "Accept" }).click();
+  await wait(page, 5_000);
+  await page.reload();
+  await expectBand(page, "question");
+  await expect(page.getByTestId("question")).toContainText("0:10");
+  await expect(clock(page)).toHaveText("7:00");
+  await wait(page, 10_000);
+  await expectBand(page, "safe");
+  await expect(clock(page)).toHaveText("7:00");
+});
+
+test("closing the round deletes it from this device and returns to setup", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  await control(page, "Close round").click();
+  await expect(controls(page)).toContainText("Close the round?");
+  await control(page, "Close round").click();
+  await expect(page.getByRole("heading", { name: "New round" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "New round" })).toBeVisible();
+});
+
+test("after the last speech the round is finished, and Undo reopens it", async ({ page }) => {
+  await createRound(page);
+  for (let i = 0; i < 8; i++) {
+    await control(page, "Start speech").click();
+    await wait(page, 5_000);
+    await endSpeech(page);
+  }
+  await expectBand(page, "finished");
+  await expect(control(page, "Settings")).toBeDisabled();
+  await expect(controls(page)).toContainText("The round is finished");
+  await control(page, "Undo").click();
+  await expectBand(page, "noPois");
+  await expect(page.getByTestId("speech")).toHaveText("Proposition reply");
+});

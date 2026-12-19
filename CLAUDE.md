@@ -6,13 +6,31 @@ A mobile-first web app that runs the clock for a World Schools Debate round. The
 
 ## Status
 
-Milestone 1 (core package) is implemented on branch `milestone-1-core` and is in review as a pull request. Every acceptance test and every state-diagram arrow has a test. Milestone 2 (single-device mode) starts once it is merged.
+Milestone 1 (core package) is merged into `main` (PR #1). Every acceptance test and every state-diagram arrow has a test.
 
-Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, and the derived values in `derive.ts`. `timing.ts` and `automatic.ts` are internal.
+Milestone 2 (single-device mode) is implemented on branch `milestone-2-single-device` and is in review as a pull request: the admin screen runs a whole round on one laptop, POIs included, in French, English and Arabic. Milestone 3 (projected layout) starts once it is merged.
 
-Agents in `.claude/agents/`: `test-writer` writes tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
+Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, the derived values in `derive.ts`, and `canUpdateConfig`/`settingsLocks` in `settings.ts` for the settings form. `timing.ts` and `automatic.ts` are internal.
+
+The admin app (`apps/web`):
+- `src/round/host.ts` hosts the authority: core's `handle`/`tick`, a timer set for `nextAutomatic`'s due time, and a save of the log after every change (`store.ts`, IndexedDB). Its clock, timer and storage are passed in, so tests drive them by hand.
+- `src/admin/setupModel.ts` (form ⇄ config) and `src/live/view.ts` (what the live screen shows) are pure and unit-tested; the components only draw. Buttons follow core's checks (`canRequest`, `canAnswer`, `canStart`, `canUndo`, `canUpdateConfig`, `settingsLocks`), never rules written again in the UI.
+- UI text: `src/i18n/en.ts` defines the keys, and `fr.ts` and `ar.ts` are typed against it. Arabic terms agreed with the owner: الحكومة (Proposition), المعارضة (Opposition), مداخلة (POI).
+- Colours: only the seven tokens in `src/styles.css`; Tailwind's default palette is removed. Fonts are bundled from `@fontsource-variable` (Inter, Noto Sans Arabic), never loaded from a CDN.
+
+Agents in `.claude/agents/`: `test-writer` writes core tests from SPEC.md without touching `src/`; `reviewer` checks code against SPEC.md and returns a verdict.
 
 Work milestone by milestone, in the order of SPEC.md "Build plan". Do not start a milestone until the previous one's tests pass. Update this section when a milestone is done.
+
+### Follow-ups from PR #1 (for later)
+
+Minor findings from milestone 1's final review that are not fixed yet. The numbers are the PR's; finding 4 was done in 2ea4297.
+
+- **1. Test: a pool raise brings a skipped speech back.** No test fails if applying a settings change never removes a skip.
+- **2. Test: a skip before the current position stays after a settings change.** No test fails if the reducer's settings update drops that check.
+- **3. Test: the time-mode lock during the first speech.** The pool lock now rejects the existing test's mid-speech change first, so no test fails if the mode lock only looks at speeches that have ended. Fix: switch from interactive to individual mode during the first speech.
+- **5. Wording: an undo can bypass the pool lock.** SPEC.md's pool-lock sentence (Debate setup), its Interactive mode bullet and the `poolRemainingMs` comment in `derive.ts` say the speaking team's pool cannot change during its speech. An undo can still bring such a change in; these places need the caveat the never-skips paragraph already has.
+- **6. Test name.** "an undo cannot turn an accepted change into a skip behind the current position" (`interactive-mode.test.ts`) checks a speech *at* the current position, and sits in its own nested `describe`. Rename it and move it.
 
 ## Commands
 
@@ -23,6 +41,10 @@ pnpm test                                          # tests only
 pnpm typecheck                                     # tsc only
 pnpm --filter @debate-timer/core test:watch
 pnpm --filter @debate-timer/core exec vitest run -t "Accept during safe time"   # one test by name
+pnpm dev                                           # admin app at http://localhost:5173/admin
+pnpm build && pnpm preview                         # the production build, as run on the laptop at a real round
+pnpm e2e                                           # Playwright tests against the production build: run too when apps/web changes
+pnpm --filter @debate-timer/e2e exec playwright install chromium               # once, before the first pnpm e2e
 ```
 
 Later milestones: `wrangler dev` runs the Worker and its Durable Objects locally, and `wrangler deploy` deploys.
@@ -31,8 +53,9 @@ Later milestones: `wrangler dev` runs the Worker and its Durable Objects locally
 
 ```
 packages/core/   types, rules, reducer, derived values, command validation, tests  (milestone 1)
-apps/web/        React + Vite: /admin, /join/:code, /round/:code                   (milestone 2+)
+apps/web/        React + Vite: /admin (milestone 2); /join/:code, /round/:code   (milestone 5)
 apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per round (milestone 4)
+e2e/             Playwright: admin, and phones from milestone 5, as browser contexts
 ```
 
 - Create `apps/*` only when their milestone starts.
@@ -58,13 +81,17 @@ apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per r
 - `tsconfig.base.json` sets `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax` and `erasableSyntaxOnly`. Use `import type` for types, string unions instead of `enum`, and no namespaces or parameter properties.
 - Relative imports include the `.ts` extension (`./reducer.ts`), so core also runs on Node with type stripping.
 - Prefer small, reviewable commits, one rule or feature each.
+- Green and red appear only on Accept and Decline (SPEC.md "Buttons"), so form errors and highlights use `accent`/`accent-soft`. A disabled control is drawn at 40% with its reason beside it.
+- Names go in `<Name>` (`<bdi>`), or through `isolate()` inside plain text such as an `<option>`. Times go through `formatClock`/`<Countdown>`, never `Intl` or `toLocaleString`.
 
 ## Testing
 
 - Core tests use Vitest with fixed timestamps. No test may depend on the real clock, and fake timers are never needed because core never reads the clock.
 - Every item in SPEC.md "Acceptance tests" gets at least one test. Use the spec's wording as the test name, so coverage can be checked against the list. Those tests assume opening protected 60 s, closing protected 30 s, question 15 s and speech 8:00. For safe time `S`, use `DEFAULT_SAFE_MS` (15_000, a placeholder until the final default is chosen), never a bare number.
 - Tests live in `packages/core/test/`.
-- End-to-end tests (milestone 4+) use Playwright, with several browser contexts playing admin and phones.
+- Web unit tests live in `apps/web/test/` and run in Node: no DOM and no fake timers (the round host takes its clock and timer as parameters).
+- `apps/web/test/guards.test.ts` fails on physical left/right CSS, UI text written into components, `Intl`/`toLocaleString`, and anything loaded from another site. Like core's purity test, never weaken it to make code pass.
+- End-to-end tests use Playwright in `e2e/`, against the production build. `page.clock` is paused at a fixed time, so a whole speech runs in a second and boundaries are exact. From milestone 5, several browser contexts play admin and phones.
 
 ## Open questions (ask before building what depends on them)
 
