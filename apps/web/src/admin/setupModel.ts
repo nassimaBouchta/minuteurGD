@@ -96,11 +96,10 @@ export function defaultForm(language: Language): SetupForm {
 export function formFromConfig(config: DebateConfig): SetupForm {
   const team = (side: TeamSide): TeamForm => {
     const names = config.teams[side].speakers.map((s) => s.name);
-    const reply = config.speeches.find((s) => s.id === `${side}-reply`);
     return {
       name: config.teams[side].name,
       speakers: [names[0] ?? "", names[1] ?? "", names[2] ?? ""],
-      replySpeaker: reply?.speakerId === config.teams[side].speakers[1]?.id ? 2 : 1,
+      replySpeaker: replySpeakerOf(config, side),
     };
   };
   const speechMs = config.speeches.find((s) => !isReply(s.id))?.durationMs ?? FORM_SPEECH_MS;
@@ -124,17 +123,16 @@ export function formFromConfig(config: DebateConfig): SetupForm {
 
 /**
  * The form with a new speech or reply length. Once both lengths are times
- * above 0, every pool that still follows them becomes 3 × speech + reply:
- * not one the admin typed, and not one that is locked (`lockedPools`, from
- * settingsLocks while the round runs).
+ * above 0, every pool the admin has not typed becomes 3 × speech + reply.
+ * A locked pool still shows and sends the round's value (withRoundLocks).
  */
-export function withLength(form: SetupForm, field: LengthField, value: string, lockedPools?: SettingsLocks["pools"]): SetupForm {
+export function withLength(form: SetupForm, field: LengthField, value: string): SetupForm {
   const next: SetupForm = field === "speechLength" ? { ...form, speechLength: value } : { ...form, replyLength: value };
   const speechMs = parseDuration(next.speechLength);
   const replyMs = parseDuration(next.replyLength);
   if (speechMs === null || replyMs === null || speechMs <= 0 || replyMs <= 0) return next;
   const pool = formatClock(defaultPoolMs(speechMs, replyMs));
-  const follows = (side: TeamSide) => !form.poolTyped[side] && !(lockedPools?.[side] ?? false);
+  const follows = (side: TeamSide) => !form.poolTyped[side];
   return { ...next, pools: { prop: follows("prop") ? pool : next.pools.prop, opp: follows("opp") ? pool : next.pools.opp } };
 }
 
@@ -143,10 +141,10 @@ export function withPool(form: SetupForm, side: TeamSide, value: string): SetupF
   return { ...form, pools: { ...form.pools, [side]: value }, poolTyped: { ...form.poolTyped, [side]: true } };
 }
 
-/** While the round runs: the config it runs with, and settingsLocks' pool locks and floors. */
+/** While the round runs: the config it runs with, and settingsLocks' locks and pool floors. */
 export interface RunningRound {
   config: DebateConfig;
-  locks: Pick<SettingsLocks, "pools" | "poolAboveMs">;
+  locks: Pick<SettingsLocks, "timeMode" | "speakers" | "pools" | "poolAboveMs">;
 }
 
 /** The round's pool for `side` while it is locked (its team is speaking), else undefined. */
@@ -155,13 +153,27 @@ function lockedPoolMs(side: TeamSide, running: RunningRound | undefined): number
 }
 
 /**
- * What a pool field shows. A locked pool shows the round's pool, and the
- * form sends that value, whatever the field held when the lock began (for
- * example a pool recalculated from the lengths just before a Start).
+ * The form as the settings panel shows and sends it. A field locked while
+ * the round runs (the time mode, a reply speaker, a pool) holds the round's
+ * value, whatever it held when the lock began: for example a pool
+ * recalculated from the lengths, or a mode picked but not saved, just
+ * before a Start. Every other field is as typed.
  */
-export function poolShown(form: SetupForm, side: TeamSide, running?: RunningRound): string {
-  const locked = lockedPoolMs(side, running);
-  return locked === undefined ? form.pools[side] : formatClock(locked);
+export function withRoundLocks(form: SetupForm, running?: RunningRound): SetupForm {
+  if (running === undefined) return form;
+  const { config, locks } = running;
+  const team = (side: TeamSide): TeamForm =>
+    locks.speakers[`${side}-reply`] === true ? { ...form.teams[side], replySpeaker: replySpeakerOf(config, side) } : form.teams[side];
+  const pool = (side: TeamSide): string => {
+    const locked = lockedPoolMs(side, running);
+    return locked === undefined ? form.pools[side] : formatClock(locked);
+  };
+  return {
+    ...form,
+    timeMode: locks.timeMode ? config.timeMode : form.timeMode,
+    teams: { prop: team("prop"), opp: team("opp") },
+    pools: { prop: pool("prop"), opp: pool("opp") },
+  };
 }
 
 /**
@@ -173,7 +185,8 @@ export function poolShown(form: SetupForm, side: TeamSide, running?: RunningRoun
  * floor in `running.locks`; a pool left as it is passes, as in core's
  * canUpdateConfig.
  */
-export function checkForm(form: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
+export function checkForm(typed: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
+  const form = withRoundLocks(typed, running);
   const errors: FieldErrors = {};
   const interactive = form.timeMode === "interactive";
 
@@ -244,6 +257,12 @@ export function checkForm(form: SetupForm, running?: RunningRound): { config: De
   if (interactive) config.teamPoolMs = { prop: pools.prop, opp: pools.opp };
   // The form's own checks cover everything validateConfig checks; this is the backstop.
   return validateConfig(config).length > 0 ? { config: null, errors } : { config, errors };
+}
+
+/** Which of the team's speakers gives its reply in `config`: its 1st or 2nd. */
+function replySpeakerOf(config: DebateConfig, side: TeamSide): 1 | 2 {
+  const reply = config.speeches.find((s) => s.id === `${side}-reply`);
+  return reply?.speakerId === config.teams[side].speakers[1]?.id ? 2 : 1;
 }
 
 function isReply(slotId: string): boolean {

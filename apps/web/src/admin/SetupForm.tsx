@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button, Field, FieldError, isolate, Reason, Select, TextInput } from "../components/ui.tsx";
 import { fillText, LANGUAGES, useT } from "../i18n/index.tsx";
-import { checkForm, LENGTH_FIELDS, poolShown, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool } from "./setupModel.ts";
+import { checkForm, LENGTH_FIELDS, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool, withRoundLocks } from "./setupModel.ts";
 import type { FieldError as FieldErrorValue, FieldId, SetupForm, TeamForm } from "./setupModel.ts";
 
 const TIME_MODES: readonly TimeMode[] = ["individual", "interactive"];
@@ -30,7 +30,9 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
   const [showErrors, setShowErrors] = useState(false);
   const [rejection, setRejection] = useState<RejectionReason | null>(null);
   const { config, errors } = checkForm(form, running);
-  const interactive = form.timeMode === "interactive";
+  // What the fields show: locked ones hold the round's value, which is also what Save sends.
+  const shown = withRoundLocks(form, running);
+  const interactive = shown.timeMode === "interactive";
 
   const errorText = (error: FieldErrorValue | undefined): ReactNode =>
     error === undefined ? undefined : error.key === "poolAbove" ? fillText(t.setup.error.poolAbove, { time: error.time }) : t.setup.error[error.key];
@@ -83,7 +85,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
       <Section title={t.setup.teams}>
         <div className="grid gap-6 @2xl:grid-cols-2">
           {SIDES.map((side) => {
-            const team = form.teams[side];
+            const team = shown.teams[side];
             const replyLocked = locks?.speakers[`${side}-reply`] ?? false;
             return (
               <fieldset key={side} className="flex flex-col gap-3 rounded-xl border-2 border-ink p-4">
@@ -154,7 +156,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                   type="radio"
                   name={fieldId("timeMode")}
                   value={timeMode}
-                  checked={form.timeMode === timeMode}
+                  checked={shown.timeMode === timeMode}
                   disabled={locks?.timeMode ?? false}
                   onChange={() => update((f) => ({ ...f, timeMode }))}
                   className="mt-1 accent-ink"
@@ -179,7 +181,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                 className="max-w-40 tabular-nums"
                 value={form[field]}
                 invalid={invalid(field)}
-                onChange={(e) => update((f) => withLength(f, field, e.target.value, locks?.pools))}
+                onChange={(e) => update((f) => withLength(f, field, e.target.value))}
               />
             </Field>
           ))}
@@ -203,7 +205,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                     dir="ltr"
                     inputMode="numeric"
                     className="max-w-40 tabular-nums"
-                    value={poolShown(form, side, running)}
+                    value={shown.pools[side]}
                     disabled={locked}
                     invalid={invalid(`pools.${side}`)}
                     onChange={(e) => update((f) => withPool(f, side, e.target.value))}

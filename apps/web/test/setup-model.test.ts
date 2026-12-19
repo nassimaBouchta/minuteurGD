@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createWsdConfig, DEFAULT_SAFE_MS, validateConfig } from "@debate-timer/core";
 import type { DebateConfig } from "@debate-timer/core";
-import { checkForm, defaultForm, formFromConfig, poolShown, withLength, withPool } from "../src/admin/setupModel.ts";
+import { checkForm, defaultForm, formFromConfig, withLength, withPool, withRoundLocks } from "../src/admin/setupModel.ts";
 import type { SetupForm } from "../src/admin/setupModel.ts";
 
 const NAMES = {
@@ -113,10 +113,6 @@ describe("pools follow the lengths", () => {
     expect(withLength({ ...form, replyLength: "x" }, "speechLength", "6:00").pools).toEqual(form.pools);
   });
 
-  it("except a pool that is locked while the round runs", () => {
-    const form = withLength(defaultForm("en"), "speechLength", "6:00", { prop: true, opp: false });
-    expect(form.pools).toEqual({ prop: "17:00", opp: "20:00" });
-  });
 });
 
 describe("field errors", () => {
@@ -157,8 +153,8 @@ describe("field errors", () => {
   describe("while the round runs", () => {
     const interactive = (pools: SetupForm["pools"]): SetupForm => ({ ...filled(), timeMode: "interactive", pools });
     const config = configOf(interactive({ prop: "8:00", opp: "8:00" }));
-    const UNLOCKED = { prop: false, opp: false };
-    const running = (prop: number | null, opp: number | null) => ({ config, locks: { pools: UNLOCKED, poolAboveMs: { prop, opp } } });
+    const UNLOCKED = { timeMode: false, speakers: {}, pools: { prop: false, opp: false } };
+    const running = (prop: number | null, opp: number | null) => ({ config, locks: { ...UNLOCKED, poolAboveMs: { prop, opp } } });
 
     it("keeps a changed pool above what its team has already used", () => {
       const form = interactive({ prop: "5:00", opp: "5:01" });
@@ -180,7 +176,7 @@ describe("field errors", () => {
     it("checks every pool when the round switches to interactive mode", () => {
       const individual = configOf(filled());
       const form = interactive({ prop: "8:00", opp: "8:00" });
-      expect(checkForm(form, { config: individual, locks: { pools: UNLOCKED, poolAboveMs: { prop: 480_000, opp: null } } }).errors).toEqual({
+      expect(checkForm(form, { config: individual, locks: { ...UNLOCKED, poolAboveMs: { prop: 480_000, opp: null } } }).errors).toEqual({
         "pools.prop": { key: "poolAbove", time: "8:00" },
       });
     });
@@ -188,13 +184,34 @@ describe("field errors", () => {
     it("shows and sends the round's value for a locked pool, whatever the field holds", () => {
       // The pool was recalculated from the lengths, then its team started speaking.
       const form = interactive({ prop: "9:30", opp: "9:30" });
-      const locked = { config, locks: { pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
-      expect(poolShown(form, "prop", locked)).toBe("8:00");
-      expect(poolShown(form, "opp", locked)).toBe("9:30");
+      const locked = { config, locks: { ...UNLOCKED, pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
+      expect(withRoundLocks(form, locked).pools).toEqual({ prop: "8:00", opp: "9:30" });
       const { config: next, errors } = checkForm(form, locked);
       expect(errors).toEqual({});
       expect(next?.teamPoolMs).toEqual({ prop: 8 * MIN, opp: 9.5 * MIN });
       expect(checkForm({ ...form, pools: { prop: "nope", opp: "9:30" } }, locked).errors).toEqual({});
+    });
+
+    it("keeps a locked pool following the lengths, so it shows 3 × speech + reply once its lock ends", () => {
+      const form = withLength(interactive({ prop: "8:00", opp: "8:00" }), "speechLength", "7:00");
+      const locked = { config, locks: { ...UNLOCKED, pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
+      expect(withRoundLocks(form, locked).pools).toEqual({ prop: "8:00", opp: "23:00" });
+      expect(withRoundLocks(form, running(60_000, null)).pools).toEqual({ prop: "23:00", opp: "23:00" });
+    });
+
+    it("shows and sends the round's time mode and reply speaker once they are locked", () => {
+      // Picked in the open panel but not saved, then the first speech and the Proposition reply started.
+      const form = { ...interactive({ prop: "8:00", opp: "8:00" }), timeMode: "individual" as const };
+      form.teams.prop.replySpeaker = 2;
+      form.teams.opp.replySpeaker = 2;
+      const locked = { config, locks: { ...UNLOCKED, timeMode: true, speakers: { "prop-reply": true }, poolAboveMs: { prop: null, opp: null } } };
+      const shown = withRoundLocks(form, locked);
+      expect(shown.timeMode).toBe("interactive");
+      expect([shown.teams.prop.replySpeaker, shown.teams.opp.replySpeaker]).toEqual([1, 2]);
+      const next = checkForm(form, locked).config;
+      expect(next?.timeMode).toBe("interactive");
+      expect(next?.speeches.find((s) => s.id === "prop-reply")?.speakerId).toBe("prop-1");
+      expect(next?.speeches.find((s) => s.id === "opp-reply")?.speakerId).toBe("opp-2");
     });
   });
 
