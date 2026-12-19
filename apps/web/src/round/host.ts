@@ -14,7 +14,12 @@ export interface StoredRound {
 }
 
 export interface RoundStore {
-  load(): Promise<StoredRound | null>;
+  /**
+   * What is stored, unchecked, since another version of the app may have
+   * written it: openStoredRound reads it with readStoredRound. Undefined or
+   * null when nothing is stored.
+   */
+  load(): Promise<unknown>;
   save(round: StoredRound): Promise<void>;
   clear(): Promise<void>;
 }
@@ -133,18 +138,29 @@ export function createRoundHost(env: HostEnvironment, authority: Authority = cre
 /**
  * Resumes the round stored on this device, if there is one. A round whose
  * last event is more than 24 h old, or that was closed, is deleted instead
- * (SPEC.md "Components", Admin app). Automatic events that fell due while the
- * page was closed are emitted with their computed due time as `at`.
+ * (SPEC.md "Components", Admin app), and so is one this version cannot read:
+ * its age is unknown, so it would otherwise stay for ever. Automatic events
+ * that fell due while the page was closed are emitted with their computed
+ * due time as `at`.
  */
 export async function openStoredRound(env: HostEnvironment): Promise<RoundHost | null> {
-  const stored = await env.store.load();
-  if (stored === null) return null;
-  const authority = restoreAuthority(stored.log, stored.tokens);
-  if (isExpired(stored.log, env.now()) || authority.state.closed) {
+  const raw = await env.store.load();
+  if (raw === undefined || raw === null) return null;
+  const stored = readStoredRound(raw);
+  const authority = stored === null ? null : restore(stored);
+  if (stored === null || authority === null || isExpired(stored.log, env.now()) || authority.state.closed) {
     await env.store.clear();
     return null;
   }
   return createRoundHost(env, authority);
+}
+
+function restore(stored: StoredRound): Authority | null {
+  try {
+    return restoreAuthority(stored.log, stored.tokens);
+  } catch {
+    return null;
+  }
 }
 
 /** A stored round read back from storage, or null when it is not one (missing, or written by an incompatible version). */

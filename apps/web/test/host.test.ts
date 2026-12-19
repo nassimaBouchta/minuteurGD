@@ -18,12 +18,14 @@ const config = createWsdConfig({
 
 class MemoryStore implements RoundStore {
   stored: StoredRound | null = null;
+  /** Something stored that is not a round the host saved, for example from another version of the app. */
+  unreadable: unknown = undefined;
   /** Log length of every save, in order. */
   saves: number[] = [];
   failing = false;
 
   async load() {
-    return this.stored;
+    return this.unreadable === undefined ? this.stored : this.unreadable;
   }
   async save(round: StoredRound) {
     await Promise.resolve();
@@ -33,6 +35,7 @@ class MemoryStore implements RoundStore {
   }
   async clear() {
     this.stored = null;
+    this.unreadable = undefined;
   }
 }
 
@@ -277,6 +280,15 @@ describe("saving and resuming", () => {
 
   it("opens nothing when no round is stored", async () => {
     expect(await openStoredRound(new ManualEnvironment())).toBeNull();
+  });
+
+  it("deletes a stored value it cannot read, so it does not stay for ever", async () => {
+    for (const value of [{ log: [{ type: "NOPE" }], tokens: {} }, "x", { log: [] }]) {
+      const env = new ManualEnvironment();
+      env.store.unreadable = value;
+      expect(await openStoredRound(env)).toBeNull();
+      expect(await env.store.load()).toBeNull();
+    }
   });
 });
 

@@ -2,7 +2,6 @@
 // Admin app): the log and the claim tokens, so a reload of the admin tab
 // resumes the round. One round per device until rounds have codes (milestone 4).
 import { openDB } from "idb";
-import { readStoredRound } from "./host.ts";
 import type { RoundStore } from "./host.ts";
 
 const DB_NAME = "debate-timer";
@@ -21,7 +20,7 @@ export function indexedDbStore(): RoundStore {
   };
   return {
     async load() {
-      return readStoredRound(await (await open()).get(STORE, KEY));
+      return (await open()).get(STORE, KEY);
     },
     async save(round) {
       await (await open()).put(STORE, { log: round.log, tokens: round.tokens }, KEY);
