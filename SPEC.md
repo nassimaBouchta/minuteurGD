@@ -545,7 +545,7 @@ TypeScript everywhere, so the same rules code runs on the admin device, the rela
 | Round data after the end | Not kept | No database: the round’s Durable Object deletes its stored log when the admin closes the round, or 24 h after its last event, and the admin device clears its copy the same way (its 24 h check runs when the admin app opens) |
 | Unit tests | Vitest | Every acceptance test for the core |
 | End-to-end tests | Playwright | Several browser contexts in one test play admin and phones |
-| Hosting | Cloudflare Workers free plan: one Worker serves the web app as static assets and runs the relay’s Durable Objects. Deployed with Wrangler | Free for non-profit use. Free-plan limit: 100,000 Durable Object requests per day, and WebSocket messages count as requests; one round with about 10 phones uses a few thousand |
+| Hosting | Cloudflare Workers free plan: one Worker serves the web app as static assets and runs the relay’s Durable Objects. Deployed with Wrangler. Until milestone 4, it serves the static assets only (see Build plan, Club release) | Free for non-profit use. Free-plan limit: 100,000 Durable Object requests per day, and WebSocket messages count as requests; one round with about 10 phones uses a few thousand |
 
 ## Time sync, reconnection and offline
 
@@ -793,6 +793,8 @@ Build from the inside out: rules first, network last. Each milestone ends with s
 5. **Join and phones.** QR code, name claiming, claim tokens, and the three debater views.
 6. **Clock sync and offline.** Offset estimation against the relay, Reconnecting banner, outage handling, Wake Lock and vibration.
 7. **Polish.** Timing presets stored on the admin device, and visual polish for the projected screen.
+
+**Club release.** After milestone 2, the single-device version goes to the owner’s debate club for testing, and milestones 3–6 wait for its feedback. It brings two pieces forward: offline loading with `vite-plugin-pwa` (from milestone 6), so the admin page opens and reloads without internet after a first visit, and hosting on Cloudflare as a static site, served by Workers static assets with no Worker script and no Durable Objects (from milestone 4).
 
 ## Instructions for the coding agent
 
