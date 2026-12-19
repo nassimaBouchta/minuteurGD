@@ -1,16 +1,16 @@
 // Interactive mode: team pools, and the settings panel's locks (SPEC.md
 // "Interactive mode" and "Debate setup").
 import { expect, test } from "@playwright/test";
-import { clock, control, createRound, endSpeech, expectBand, wait } from "./helpers.ts";
+import { clock, control, createRound, endSpeech, expectBand, NAMES, openAdmin, wait } from "./helpers.ts";
 
 test("speakers draw from their team's pool, and the settings lock what cannot change", async ({ page }) => {
   await createRound(page, { mode: "interactive" });
-  await expect(clock(page)).toHaveText("28:00");
+  await expect(clock(page)).toHaveText("17:00");
   await control(page, "Start speech").click();
   await wait(page, 90_000);
-  await expect(clock(page)).toHaveText("26:30");
-  await expect(page.getByTestId("pool-prop")).toContainText("26:30");
-  await expect(page.getByTestId("pool-opp")).toContainText("28:00");
+  await expect(clock(page)).toHaveText("15:30");
+  await expect(page.getByTestId("pool-prop")).toContainText("15:30");
+  await expect(page.getByTestId("pool-opp")).toContainText("17:00");
 
   // During the Proposition's speech, its pool and the time mode are locked.
   await control(page, "Settings").click();
@@ -24,15 +24,38 @@ test("speakers draw from their team's pool, and the settings lock what cannot ch
 
   await endSpeech(page);
   await expectBand(page, "waiting");
-  await expect(clock(page)).toHaveText("28:00");
+  await expect(clock(page)).toHaveText("17:00");
 
   // Between speeches the Proposition's pool can change, but must stay above what it has used.
   await control(page, "Settings").click();
   await settings.getByLabel("Proposition pool").fill("1:00");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings).toContainText("Must be more than 1:30, the time this team has already used");
-  await settings.getByLabel("Proposition pool").fill("27:00");
+  await settings.getByLabel("Proposition pool").fill("16:00");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings).toHaveCount(0);
-  await expect(page.getByTestId("pool-prop")).toContainText("25:30");
+  await expect(page.getByTestId("pool-prop")).toContainText("14:30");
+});
+
+test("in the setup form, each pool follows the lengths until it is typed", async ({ page }) => {
+  await openAdmin(page);
+  await page.locator("input[type=radio][value=interactive]").check();
+  const prop = page.getByLabel("Proposition pool");
+  const opp = page.getByLabel("Opposition pool");
+  await expect(prop).toHaveValue("17:00");
+  await expect(opp).toHaveValue("17:00");
+
+  await page.getByLabel("Speech length").fill("6:00");
+  await expect(prop).toHaveValue("20:00");
+  await expect(opp).toHaveValue("20:00");
+  await opp.fill("18:00");
+  await page.getByLabel("Reply length").fill("3:00");
+  await expect(prop).toHaveValue("21:00");
+  await expect(opp).toHaveValue("18:00");
+
+  const inputs = page.locator("form input[type=text]");
+  for (const [i, name] of NAMES.entries()) await inputs.nth(i).fill(name);
+  await page.locator("form button[type=submit]").click();
+  await expect(clock(page)).toHaveText("21:00");
+  await expect(page.getByTestId("pool-opp")).toContainText("18:00");
 });

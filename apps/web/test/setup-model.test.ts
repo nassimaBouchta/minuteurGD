@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createWsdConfig, DEFAULT_SAFE_MS, validateConfig } from "@debate-timer/core";
 import type { DebateConfig } from "@debate-timer/core";
-import { checkForm, defaultForm, formFromConfig, slotSpeakerName } from "../src/admin/setupModel.ts";
+import { checkForm, defaultForm, formFromConfig, withLength, withPool } from "../src/admin/setupModel.ts";
 import type { SetupForm } from "../src/admin/setupModel.ts";
 
 const NAMES = {
   prop: { name: "Lycée Ibn Rochd", speakers: ["Sara", "Nadia", "Omar"] as [string, string, string] },
   opp: { name: "Collège Atlas", speakers: ["علي", "Lina", "Karim"] as [string, string, string] },
 };
+const MIN = 60_000;
 
 function filled(form: SetupForm = defaultForm("fr")): SetupForm {
   return {
@@ -26,6 +27,8 @@ function configOf(form: SetupForm): DebateConfig {
   return config;
 }
 
+const isReply = (id: string) => id.endsWith("-reply");
+
 describe("the setup form", () => {
   it("starts with the default timings and requires every name", () => {
     const { config, errors } = checkForm(defaultForm("en"));
@@ -42,13 +45,17 @@ describe("the setup form", () => {
     });
   });
 
-  it("with names filled in, gives the WSD config with core's defaults", () => {
-    expect(configOf(filled(defaultForm("ar")))).toEqual(createWsdConfig({ language: "ar", ...NAMES }));
+  it("with names filled in, gives the WSD config with 5:00 speeches and 2:00 replies", () => {
+    const config = configOf(filled(defaultForm("ar")));
+    expect(config).toEqual(createWsdConfig({ language: "ar", ...NAMES, speechMs: 5 * MIN, replyMs: 2 * MIN }));
+    for (const slot of config.speeches) {
+      expect(slot).toMatchObject(isReply(slot.id) ? { durationMs: 2 * MIN, poiAllowed: false } : { durationMs: 5 * MIN, poiAllowed: true });
+    }
   });
 
-  it("gives an interactive config with the default 28:00 pools", () => {
+  it("gives an interactive config with the default pools, 3 × speech length + reply length", () => {
     const config = configOf({ ...filled(), timeMode: "interactive" });
-    expect(config.teamPoolMs).toEqual({ prop: 28 * 60_000, opp: 28 * 60_000 });
+    expect(config.teamPoolMs).toEqual({ prop: 17 * MIN, opp: 17 * MIN });
     expect(validateConfig(config)).toEqual([]);
   });
 
@@ -58,46 +65,70 @@ describe("the setup form", () => {
     expect(configOf(form).teams.opp.speakers[0]?.name).toBe("علي");
   });
 
-  it("sets each speech's length and POI flag, and the reply speaker", () => {
-    const form = filled();
-    form.speeches["prop-1st"] = { length: "7:30", poiAllowed: false };
-    form.speeches["opp-reply"] = { length: "٥:٠٠", poiAllowed: true };
+  it("writes the speech length into every regular speech and the reply length into both replies, POIs only in regular speeches", () => {
+    const form = { ...filled(), speechLength: "7:30", replyLength: "٣:٠٠" };
     form.teams.opp.replySpeaker = 2;
     const config = configOf(form);
-    expect(config.speeches.find((s) => s.id === "prop-1st")).toMatchObject({ durationMs: 450_000, poiAllowed: false });
-    expect(config.speeches.find((s) => s.id === "opp-reply")).toMatchObject({ durationMs: 300_000, poiAllowed: true, speakerId: "opp-2" });
+    expect(config.speeches.filter((s) => !isReply(s.id)).map((s) => [s.durationMs, s.poiAllowed])).toEqual(Array(6).fill([450_000, true]));
+    expect(config.speeches.filter((s) => isReply(s.id)).map((s) => [s.durationMs, s.poiAllowed])).toEqual(Array(2).fill([180_000, false]));
+    expect(config.speeches.find((s) => s.id === "opp-reply")?.speakerId).toBe("opp-2");
   });
 
   it("shows an existing config and gives it back unchanged", () => {
-    const individual = createWsdConfig({ language: "fr", ...NAMES, safeMs: 20_000, questionMs: 20_000, speechMs: 6 * 60_000 });
-    individual.speeches[2] = { ...individual.speeches[2]!, poiAllowed: false };
+    const individual = createWsdConfig({ language: "fr", ...NAMES, safeMs: 20_000, questionMs: 20_000, speechMs: 6 * MIN, replyMs: 3 * MIN });
     const interactive = createWsdConfig({
       language: "en",
       timeMode: "interactive",
-      teamPoolMs: 25 * 60_000,
+      teamPoolMs: 25 * MIN,
       prop: { ...NAMES.prop, replySpeaker: 2 },
       opp: NAMES.opp,
       openingProtectedMs: 0,
     });
     for (const config of [individual, interactive]) expect(configOf(formFromConfig(config))).toEqual(config);
   });
+
+  it("shows a pool as typed only when it is not 3 × speech length + reply length", () => {
+    const config = createWsdConfig({ ...NAMES, timeMode: "interactive", speechMs: 6 * MIN, replyMs: 3 * MIN, teamPoolMs: 21 * MIN });
+    expect(formFromConfig(config).poolTyped).toEqual({ prop: false, opp: false });
+    config.teamPoolMs = { prop: 22 * MIN, opp: 21 * MIN };
+    expect(formFromConfig(config)).toMatchObject({ pools: { prop: "22:00", opp: "21:00" }, poolTyped: { prop: true, opp: false } });
+  });
+});
+
+describe("pools follow the lengths", () => {
+  it("until the admin types them", () => {
+    let form = withLength(defaultForm("en"), "speechLength", "6:00");
+    expect(form).toMatchObject({ speechLength: "6:00", pools: { prop: "20:00", opp: "20:00" } });
+    form = withPool(form, "opp", "18:00");
+    expect(form.poolTyped).toEqual({ prop: false, opp: true });
+    form = withLength(form, "replyLength", "3:00");
+    expect(form).toMatchObject({ replyLength: "3:00", pools: { prop: "21:00", opp: "18:00" } });
+  });
+
+  it("only once both lengths are times above 0", () => {
+    const form = defaultForm("en");
+    for (const value of ["6:", "", "0:00", "abc"]) {
+      expect(withLength(form, "speechLength", value)).toEqual({ ...form, speechLength: value });
+    }
+    expect(withLength({ ...form, replyLength: "x" }, "speechLength", "6:00").pools).toEqual(form.pools);
+  });
+
+  it("except a pool that is locked while the round runs", () => {
+    const form = withLength(defaultForm("en"), "speechLength", "6:00", { prop: true, opp: false });
+    expect(form.pools).toEqual({ prop: "17:00", opp: "20:00" });
+  });
 });
 
 describe("field errors", () => {
-  it("checks speech lengths in individual mode", () => {
-    const form = filled();
-    form.speeches["prop-1st"].length = "8:60";
-    form.speeches["opp-1st"].length = "0:00";
-    expect(checkForm(form).errors).toEqual({
-      "speeches.prop-1st.length": { key: "duration" },
-      "speeches.opp-1st.length": { key: "positive" },
-    });
+  it("checks both lengths, in both time modes", () => {
+    const form = { ...filled(), speechLength: "8:60", replyLength: "0:00" };
+    const expected = { speechLength: { key: "duration" }, replyLength: { key: "positive" } };
+    expect(checkForm(form).errors).toEqual(expected);
+    expect(checkForm({ ...form, timeMode: "interactive" }).errors).toEqual(expected);
   });
 
-  it("checks pools, not speech lengths, in interactive mode", () => {
-    const form = { ...filled(), timeMode: "interactive" as const };
-    form.speeches["prop-1st"].length = "nope";
-    form.pools = { prop: "0", opp: "abc" };
+  it("checks pools in interactive mode", () => {
+    const form = { ...filled(), timeMode: "interactive" as const, pools: { prop: "0", opp: "abc" } };
     expect(checkForm(form).errors).toEqual({
       "pools.prop": { key: "positive" },
       "pools.opp": { key: "duration" },
@@ -156,16 +187,5 @@ describe("field errors", () => {
 
   it("uses the spec's placeholder safe time by default", () => {
     expect(configOf(filled()).safeMs).toBe(DEFAULT_SAFE_MS);
-  });
-});
-
-describe("slotSpeakerName", () => {
-  it("names each speech's speaker, the reply's as chosen", () => {
-    const form = filled();
-    form.teams.prop.replySpeaker = 2;
-    expect(slotSpeakerName(form, "prop-3rd")).toBe("Omar");
-    expect(slotSpeakerName(form, "opp-1st")).toBe("علي");
-    expect(slotSpeakerName(form, "prop-reply")).toBe("Nadia");
-    expect(slotSpeakerName(form, "opp-reply")).toBe("علي");
   });
 });

@@ -1,14 +1,11 @@
 // The setup screen (SPEC.md "Screens", Admin 1), also used as the settings
 // panel during the round. It holds nothing private: the room may see it.
-import { SLOT_IDS } from "@debate-timer/core";
 import type { DebateConfig, Language, RejectionReason, SettingsLocks, TeamSide, TimeMode } from "@debate-timer/core";
 import { useId, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Name } from "../components/Name.tsx";
 import { Button, Field, FieldError, isolate, Reason, Select, TextInput } from "../components/ui.tsx";
 import { fillText, LANGUAGES, useT } from "../i18n/index.tsx";
-import type { SlotId } from "../i18n/index.tsx";
-import { checkForm, POSITIONS, SIDES, SLOT_SPEAKER, slotSpeakerName, TIMING_FIELDS } from "./setupModel.ts";
+import { checkForm, LENGTH_FIELDS, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool } from "./setupModel.ts";
 import type { FieldError as FieldErrorValue, FieldId, SetupForm, TeamForm } from "./setupModel.ts";
 
 const TIME_MODES: readonly TimeMode[] = ["individual", "interactive"];
@@ -47,8 +44,6 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
   };
   const updateTeam = (side: TeamSide, change: Partial<TeamForm>) =>
     update((f) => ({ ...f, teams: { ...f.teams, [side]: { ...f.teams[side], ...change } } }));
-  const updateSpeech = (slotId: SlotId, change: Partial<SetupForm["speeches"][SlotId]>) =>
-    update((f) => ({ ...f, speeches: { ...f.speeches, [slotId]: { ...f.speeches[slotId], ...change } } }));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -174,8 +169,25 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
           {locks?.timeMode && <Reason>{t.setup.locked.timeMode}</Reason>}
         </fieldset>
 
+        <div className="grid gap-4 @md:grid-cols-2">
+          {LENGTH_FIELDS.map((field) => (
+            <Field key={field} label={t.setup[field]} htmlFor={fieldId(field)} error={errorOf(field)}>
+              <TextInput
+                id={fieldId(field)}
+                dir="ltr"
+                inputMode="numeric"
+                className="max-w-40 tabular-nums"
+                value={form[field]}
+                invalid={invalid(field)}
+                onChange={(e) => update((f) => withLength(f, field, e.target.value, locks?.pools))}
+              />
+            </Field>
+          ))}
+        </div>
+
         {interactive && (
           <div className="grid gap-4 @md:grid-cols-2">
+            <p className="text-sm @md:col-span-2">{t.setup.poolFollows}</p>
             {SIDES.map((side) => {
               const locked = locks?.pools[side] ?? false;
               return (
@@ -184,7 +196,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                   label={fillText(t.setup.poolOf, { team: t.side[side] })}
                   htmlFor={fieldId(`pool-${side}`)}
                   error={errorOf(`pools.${side}`)}
-                  note={locked ? t.setup.locked.pool : t.setup.durationHint}
+                  note={locked ? t.setup.locked.pool : undefined}
                 >
                   <TextInput
                     id={fieldId(`pool-${side}`)}
@@ -194,7 +206,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
                     value={form.pools[side]}
                     disabled={locked}
                     invalid={invalid(`pools.${side}`)}
-                    onChange={(e) => update((f) => ({ ...f, pools: { ...f.pools, [side]: e.target.value } }))}
+                    onChange={(e) => update((f) => withPool(f, side, e.target.value))}
                   />
                 </Field>
               );
@@ -220,57 +232,6 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
             </Field>
           ))}
         </div>
-      </Section>
-
-      <Section title={t.setup.speeches}>
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="border-b-2 border-ink text-start text-sm">
-              <th className="py-2 text-start">{t.setup.speech}</th>
-              <th className="py-2 text-start">{t.setup.speaker}</th>
-              {!interactive && <th className="py-2 text-start">{t.setup.length}</th>}
-              <th className="py-2 text-start">{t.setup.pois}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SLOT_IDS.map((slotId) => {
-              const speech = form.speeches[slotId];
-              const speaker = slotSpeakerName(form, slotId).trim();
-              const lengthError = errorOf(`speeches.${slotId}.length`);
-              return (
-                <tr key={slotId} className="border-b border-ink/30 align-top">
-                  <td className="py-2 pe-3 font-semibold">{t.slot[slotId]}</td>
-                  <td className="py-2 pe-3">{speaker === "" ? t.side[SLOT_SPEAKER[slotId].side] : <Name>{speaker}</Name>}</td>
-                  {!interactive && (
-                    <td className="py-2 pe-3">
-                      <span className="flex flex-col gap-1">
-                        <TextInput
-                          aria-label={`${t.setup.length} · ${t.slot[slotId]}`}
-                          dir="ltr"
-                          inputMode="numeric"
-                          className="max-w-28 tabular-nums"
-                          value={speech.length}
-                          invalid={invalid(`speeches.${slotId}.length`)}
-                          onChange={(e) => updateSpeech(slotId, { length: e.target.value })}
-                        />
-                        {lengthError !== undefined && <FieldError>{lengthError}</FieldError>}
-                      </span>
-                    </td>
-                  )}
-                  <td className="py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={`${t.setup.pois} · ${t.slot[slotId]}`}
-                      checked={speech.poiAllowed}
-                      onChange={(e) => updateSpeech(slotId, { poiAllowed: e.target.checked })}
-                      className="size-5 accent-ink"
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       </Section>
 
       <div className="flex flex-wrap items-center gap-4">

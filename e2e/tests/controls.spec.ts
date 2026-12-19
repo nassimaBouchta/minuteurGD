@@ -10,7 +10,7 @@ test("pause freezes everything; opening protected time is counted in speaking ti
   await control(page, "Pause").click();
   await expectBand(page, "paused");
   await wait(page, 60_000);
-  await expect(clock(page)).toHaveText("7:30");
+  await expect(clock(page)).toHaveText("4:30");
   await expect(requestButton(page, ALI)).toBeDisabled();
   await control(page, "Resume").click();
   await expectBand(page, "protected");
@@ -47,7 +47,7 @@ test("Undo after a mis-tapped Accept restores the popup and the clock", async ({
   await expectBand(page, "open");
   await expect(popup(page, "opp-1")).toHaveAttribute("data-status", "pending");
   // As if Accept was never tapped: the clock ran the whole time.
-  await expect(clock(page)).toHaveText("6:50");
+  await expect(clock(page)).toHaveText("3:50");
 });
 
 test("a reload during question time resumes the round where it was", async ({ page }) => {
@@ -60,10 +60,10 @@ test("a reload during question time resumes the round where it was", async ({ pa
   await page.reload();
   await expectBand(page, "question");
   await expect(page.getByTestId("question")).toContainText("0:10");
-  await expect(clock(page)).toHaveText("7:00");
+  await expect(clock(page)).toHaveText("4:00");
   await wait(page, 10_000);
   await expectBand(page, "safe");
-  await expect(clock(page)).toHaveText("7:00");
+  await expect(clock(page)).toHaveText("4:00");
 });
 
 test("closing the round deletes it from this device and returns to setup", async ({ page }) => {
