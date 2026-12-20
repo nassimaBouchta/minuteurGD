@@ -19,7 +19,7 @@ test("an Arabic round is right-to-left, with Western digits and bundled fonts", 
   await expectBand(page, "open");
   await expect(requests(page)).toContainText("طلب مداخلة");
   await requests(page).getByRole("button", { name: ALI }).click();
-  await expect(clock(page)).toHaveText("7:00");
+  await expect(clock(page)).toHaveText("4:00");
 
   // Mirrored: the popups sit at the inline end, to the left of the clock.
   const popups = await page.getByTestId("popups").boundingBox();
@@ -28,7 +28,7 @@ test("an Arabic round is right-to-left, with Western digits and bundled fonts", 
 
   // Western digits only, nowhere Arabic-Indic ones.
   const text = await page.locator("body").innerText();
-  expect(text).toContain("7:00");
+  expect(text).toContain("4:00");
   expect(text).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
 
   // The bundled fonts are in use, and the clock's digits all have the same width.

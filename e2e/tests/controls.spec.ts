@@ -10,7 +10,7 @@ test("pause freezes everything; opening protected time is counted in speaking ti
   await control(page, "Pause").click();
   await expectBand(page, "paused");
   await wait(page, 60_000);
-  await expect(clock(page)).toHaveText("7:30");
+  await expect(clock(page)).toHaveText("4:30");
   await expect(requestButton(page, ALI)).toBeDisabled();
   await control(page, "Resume").click();
   await expectBand(page, "protected");
@@ -47,7 +47,7 @@ test("Undo after a mis-tapped Accept restores the popup and the clock", async ({
   await expectBand(page, "open");
   await expect(popup(page, "opp-1")).toHaveAttribute("data-status", "pending");
   // As if Accept was never tapped: the clock ran the whole time.
-  await expect(clock(page)).toHaveText("6:50");
+  await expect(clock(page)).toHaveText("3:50");
 });
 
 test("a reload during question time resumes the round where it was", async ({ page }) => {
@@ -60,10 +60,10 @@ test("a reload during question time resumes the round where it was", async ({ pa
   await page.reload();
   await expectBand(page, "question");
   await expect(page.getByTestId("question")).toContainText("0:10");
-  await expect(clock(page)).toHaveText("7:00");
+  await expect(clock(page)).toHaveText("4:00");
   await wait(page, 10_000);
   await expectBand(page, "safe");
-  await expect(clock(page)).toHaveText("7:00");
+  await expect(clock(page)).toHaveText("4:00");
 });
 
 test("closing the round deletes it from this device and returns to setup", async ({ page }) => {
@@ -90,4 +90,43 @@ test("after the last speech the round is finished, and Undo reopens it", async (
   await control(page, "Undo").click();
   await expectBand(page, "noPois");
   await expect(page.getByTestId("speech")).toHaveText("Proposition reply");
+});
+
+test("a setting changed in the open settings panel just before it locks shows the round's value, and Save still works", async ({ page }) => {
+  await createRound(page);
+  const settings = page.getByTestId("panel-settings");
+
+  // The time mode locks when the first speech starts.
+  await control(page, "Settings").click();
+  await settings.locator("input[type=radio][value=interactive]").check();
+  await control(page, "Start speech").click();
+  await expect(settings.locator("input[type=radio][value=individual]")).toBeChecked();
+  await expect(settings.locator("input[type=radio][value=interactive]")).toBeDisabled();
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings).toHaveCount(0);
+  await endSpeech(page);
+
+  // A reply speaker locks when that reply starts.
+  for (let i = 0; i < 5; i++) {
+    await control(page, "Start speech").click();
+    await wait(page, 5_000);
+    await endSpeech(page);
+  }
+  await expect(page.getByTestId("speech")).toHaveText("Opposition reply");
+  await control(page, "Settings").click();
+  const replySpeaker = settings.getByRole("group", { name: "Opposition", exact: true }).getByLabel("Reply speaker");
+  await replySpeaker.selectOption("2");
+  await control(page, "Start speech").click();
+  await expect(replySpeaker).toBeDisabled();
+  await expect(replySpeaker).toHaveValue("1");
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(settings).toHaveCount(0);
+});
+
+test("an unknown address opens the admin screen", async ({ page }) => {
+  for (const path of ["/", "/admin/x", "/nowhere?y=1"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.locator("form")).toBeVisible();
+  }
 });

@@ -3,6 +3,13 @@ packages:
   - apps/*
   - e2e
 
+# Install scripts pnpm may run. Wrangler's esbuild and workerd come with
+# their binaries as optional dependencies, so their install scripts are not
+# needed: wrangler deploy and wrangler dev work without them.
+allowBuilds:
+  esbuild: false
+  workerd: false
+
 # Shared dependency versions. Workspace packages reference them as "catalog:".
 catalog:
   typescript: ^7.0.2
@@ -20,6 +27,10 @@ catalog:
   tailwindcss: ^4.3.5
   "@tailwindcss/vite": ^4.3.5
   idb: ^8.0.4
+  # Offline loading: a service worker that caches every built file
+  vite-plugin-pwa: ^2.0.0
+  # Deployment to Cloudflare (static assets until milestone 4)
+  wrangler: ^4.176.0
   # e2e
   "@playwright/test": ^1.66.1
   # Fonts bundled with the app, so it needs no CDN (SIL Open Font License)

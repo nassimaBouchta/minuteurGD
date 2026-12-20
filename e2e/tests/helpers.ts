@@ -22,7 +22,7 @@ export async function openAdmin(page: Page): Promise<void> {
   await expect(page.locator("form")).toBeVisible();
 }
 
-/** Opens the admin page and creates a round with the default timings: 8:00 speeches, 60 s / 30 s protected, 15 s question. */
+/** Opens the admin page and creates a round with the default timings: 5:00 speeches, 2:00 replies, 60 s / 30 s protected, 15 s question; in interactive mode, 17:00 pools. */
 export async function createRound(
   page: Page,
   options: { mode?: "individual" | "interactive"; language?: "fr" | "en" | "ar" } = {},

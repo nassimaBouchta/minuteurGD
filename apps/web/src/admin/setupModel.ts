@@ -2,14 +2,26 @@
 // holds while the admin types, how it becomes a DebateConfig, and which field
 // is wrong. Field errors are translation keys; core's validateConfig is the
 // final check, and its English messages are never shown.
-import { createWsdConfig, DEFAULT_CLOSING_PROTECTED_MS, DEFAULT_OPENING_PROTECTED_MS, DEFAULT_QUESTION_MS, DEFAULT_REPLY_MS, DEFAULT_SAFE_MS, DEFAULT_SPEECH_MS, DEFAULT_TEAM_POOL_MS, SLOT_IDS, validateConfig } from "@debate-timer/core";
+import { createWsdConfig, DEFAULT_CLOSING_PROTECTED_MS, DEFAULT_OPENING_PROTECTED_MS, DEFAULT_QUESTION_MS, DEFAULT_SAFE_MS, validateConfig } from "@debate-timer/core";
 import type { DebateConfig, Language, SettingsLocks, TeamSide, TimeMode } from "@debate-timer/core";
 import { formatClock, formatSeconds, parseDuration, parseSeconds } from "../format.ts";
-import type { SlotId } from "../i18n/index.tsx";
 
 export const SIDES: readonly TeamSide[] = ["prop", "opp"];
 export const POSITIONS = [1, 2, 3] as const;
 export type Position = (typeof POSITIONS)[number];
+
+/**
+ * The form's default lengths (SPEC.md "Timing settings"). Core's
+ * createWsdConfig keeps the WSD lengths (8:00 and 4:00) that the acceptance
+ * tests use; the admin always starts from these.
+ */
+export const FORM_SPEECH_MS = 5 * 60_000;
+export const FORM_REPLY_MS = 2 * 60_000;
+
+/** A team's default pool: its three speeches and its reply. */
+export function defaultPoolMs(speechMs: number, replyMs: number): number {
+  return 3 * speechMs + replyMs;
+}
 
 export interface TeamForm {
   name: string;
@@ -17,25 +29,31 @@ export interface TeamForm {
   replySpeaker: 1 | 2;
 }
 
-export interface SpeechForm {
-  /** m:ss */
-  length: string;
-  poiAllowed: boolean;
-}
-
 export interface SetupForm {
   language: Language;
   timeMode: TimeMode;
   teams: Record<TeamSide, TeamForm>;
-  speeches: Record<SlotId, SpeechForm>;
+  /** m:ss, the six regular speeches. In interactive mode it only sets the default pools. */
+  speechLength: string;
+  /** m:ss, both replies. In interactive mode it only sets the default pools. */
+  replyLength: string;
   /** m:ss, interactive mode only */
   pools: Record<TeamSide, string>;
+  /**
+   * The pools that follow the lengths (3 × speech + reply). On the setup
+   * screen both do until the admin types them; in the settings panel none
+   * does, so a pool changes only when the admin edits it.
+   */
+  poolFollows: Record<TeamSide, boolean>;
   /** Whole seconds */
   openingProtected: string;
   closingProtected: string;
   question: string;
   safe: string;
 }
+
+export type LengthField = "speechLength" | "replyLength";
+export const LENGTH_FIELDS: readonly LengthField[] = ["speechLength", "replyLength"];
 
 export type TimingField = "openingProtected" | "closingProtected" | "question" | "safe";
 export const TIMING_FIELDS: readonly TimingField[] = ["openingProtected", "closingProtected", "question", "safe"];
@@ -44,7 +62,7 @@ export const TIMING_FIELDS: readonly TimingField[] = ["openingProtected", "closi
 export type FieldId =
   | `teams.${TeamSide}.name`
   | `teams.${TeamSide}.speaker${Position}`
-  | `speeches.${SlotId}.length`
+  | LengthField
   | `pools.${TeamSide}`
   | TimingField;
 
@@ -55,19 +73,18 @@ export type FieldError =
 
 export type FieldErrors = Partial<Record<FieldId, FieldError>>;
 
-const isReply = (slotId: SlotId) => slotId.endsWith("-reply");
-
-/** The form for a new round: empty names, the default timings, replies without POIs. */
+/** The form for a new round: empty names and the default timings. */
 export function defaultForm(language: Language): SetupForm {
   const team = (): TeamForm => ({ name: "", speakers: ["", "", ""], replySpeaker: 1 });
+  const pool = formatClock(defaultPoolMs(FORM_SPEECH_MS, FORM_REPLY_MS));
   return {
     language,
     timeMode: "individual",
     teams: { prop: team(), opp: team() },
-    speeches: Object.fromEntries(
-      SLOT_IDS.map((id) => [id, { length: formatClock(isReply(id) ? DEFAULT_REPLY_MS : DEFAULT_SPEECH_MS), poiAllowed: !isReply(id) }]),
-    ) as Record<SlotId, SpeechForm>,
-    pools: { prop: formatClock(DEFAULT_TEAM_POOL_MS), opp: formatClock(DEFAULT_TEAM_POOL_MS) },
+    speechLength: formatClock(FORM_SPEECH_MS),
+    replyLength: formatClock(FORM_REPLY_MS),
+    pools: { prop: pool, opp: pool },
+    poolFollows: { prop: true, opp: true },
     openingProtected: formatSeconds(DEFAULT_OPENING_PROTECTED_MS),
     closingProtected: formatSeconds(DEFAULT_CLOSING_PROTECTED_MS),
     question: formatSeconds(DEFAULT_QUESTION_MS),
@@ -75,33 +92,32 @@ export function defaultForm(language: Language): SetupForm {
   };
 }
 
-/** The form showing an existing config, for the settings panel. */
+/**
+ * The form showing an existing config, for the settings panel: the lengths
+ * of its first regular speech and first reply. Its pools do not follow the
+ * lengths: during the round, a length change never changes a pool.
+ */
 export function formFromConfig(config: DebateConfig): SetupForm {
   const team = (side: TeamSide): TeamForm => {
     const names = config.teams[side].speakers.map((s) => s.name);
-    const reply = config.speeches.find((s) => s.id === `${side}-reply`);
     return {
       name: config.teams[side].name,
       speakers: [names[0] ?? "", names[1] ?? "", names[2] ?? ""],
-      replySpeaker: reply?.speakerId === config.teams[side].speakers[1]?.id ? 2 : 1,
+      replySpeaker: replySpeakerOf(config, side),
     };
   };
-  const defaults = defaultForm(config.language);
+  const speechMs = config.speeches.find((s) => !isReply(s.id))?.durationMs ?? FORM_SPEECH_MS;
+  const replyMs = config.speeches.find((s) => isReply(s.id))?.durationMs ?? FORM_REPLY_MS;
+  // An individual-mode config has no pools: show the default ones, in case the admin switches mode.
+  const poolMs = (side: TeamSide) => config.teamPoolMs?.[side] ?? defaultPoolMs(speechMs, replyMs);
   return {
     language: config.language,
     timeMode: config.timeMode,
     teams: { prop: team("prop"), opp: team("opp") },
-    speeches: Object.fromEntries(
-      SLOT_IDS.map((id) => {
-        const slot = config.speeches.find((s) => s.id === id);
-        const length = slot?.durationMs === undefined ? defaults.speeches[id].length : formatClock(slot.durationMs);
-        return [id, { length, poiAllowed: slot?.poiAllowed ?? !isReply(id) }];
-      }),
-    ) as Record<SlotId, SpeechForm>,
-    pools: {
-      prop: config.teamPoolMs === undefined ? defaults.pools.prop : formatClock(config.teamPoolMs.prop),
-      opp: config.teamPoolMs === undefined ? defaults.pools.opp : formatClock(config.teamPoolMs.opp),
-    },
+    speechLength: formatClock(speechMs),
+    replyLength: formatClock(replyMs),
+    pools: { prop: formatClock(poolMs("prop")), opp: formatClock(poolMs("opp")) },
+    poolFollows: { prop: false, opp: false },
     openingProtected: formatSeconds(config.openingProtectedMs),
     closingProtected: formatSeconds(config.closingProtectedMs),
     question: formatSeconds(config.questionMs),
@@ -109,20 +125,72 @@ export function formFromConfig(config: DebateConfig): SetupForm {
   };
 }
 
-/** While the round runs: the config it runs with, and settingsLocks' pool floors. */
+/**
+ * The form with a new speech or reply length. Once both lengths are times
+ * above 0, every pool that follows the lengths becomes 3 × speech + reply.
+ */
+export function withLength(form: SetupForm, field: LengthField, value: string): SetupForm {
+  const next: SetupForm = field === "speechLength" ? { ...form, speechLength: value } : { ...form, replyLength: value };
+  const speechMs = parseDuration(next.speechLength);
+  const replyMs = parseDuration(next.replyLength);
+  if (speechMs === null || replyMs === null || speechMs <= 0 || replyMs <= 0) return next;
+  const pool = formatClock(defaultPoolMs(speechMs, replyMs));
+  const follows = (side: TeamSide) => form.poolFollows[side];
+  return { ...next, pools: { prop: follows("prop") ? pool : next.pools.prop, opp: follows("opp") ? pool : next.pools.opp } };
+}
+
+/** The form with a pool the admin typed: from now on it keeps its value when the lengths change. */
+export function withPool(form: SetupForm, side: TeamSide, value: string): SetupForm {
+  return { ...form, pools: { ...form.pools, [side]: value }, poolFollows: { ...form.poolFollows, [side]: false } };
+}
+
+/** While the round runs: the config it runs with, and settingsLocks' locks and pool floors. */
 export interface RunningRound {
   config: DebateConfig;
-  locks: Pick<SettingsLocks, "poolAboveMs">;
+  locks: Pick<SettingsLocks, "timeMode" | "speakers" | "pools" | "poolAboveMs">;
+}
+
+/** The round's pool for `side` while it is locked (its team is speaking), else undefined. */
+function lockedPoolMs(side: TeamSide, running: RunningRound | undefined): number | undefined {
+  return running?.locks.pools[side] === true ? running.config.teamPoolMs?.[side] : undefined;
 }
 
 /**
- * The config the form describes, or the errors that stop it. Speech lengths
- * are checked in individual mode only and pools in interactive mode only,
- * since only those fields are shown. While the round runs, a team's pool
- * that changes must be more than its floor in `running.locks`; a pool left
- * as it is passes, as in core's canUpdateConfig.
+ * The form as the settings panel shows and sends it: a field always shows
+ * what Save sends. A field locked while the round runs (the time mode, a
+ * reply speaker, a pool) holds the round's value, whatever it held when the
+ * lock began: for example a pool or a mode changed but not saved just before
+ * a Start. Once the lock ends, the field shows its own value again. Every
+ * other field is as typed.
  */
-export function checkForm(form: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
+export function withRoundLocks(form: SetupForm, running?: RunningRound): SetupForm {
+  if (running === undefined) return form;
+  const { config, locks } = running;
+  const team = (side: TeamSide): TeamForm =>
+    locks.speakers[`${side}-reply`] === true ? { ...form.teams[side], replySpeaker: replySpeakerOf(config, side) } : form.teams[side];
+  const pool = (side: TeamSide): string => {
+    const locked = lockedPoolMs(side, running);
+    return locked === undefined ? form.pools[side] : formatClock(locked);
+  };
+  return {
+    ...form,
+    timeMode: locks.timeMode ? config.timeMode : form.timeMode,
+    teams: { prop: team("prop"), opp: team("opp") },
+    pools: { prop: pool("prop"), opp: pool("opp") },
+  };
+}
+
+/**
+ * The config the form describes, or the errors that stop it. The lengths are
+ * checked in both modes, since both show them; pools in interactive mode
+ * only. Every regular speech gets the speech length and POIs, both replies
+ * the reply length and no POIs. While the round runs, a locked pool keeps
+ * the round's value, and a team's pool that changes must be more than its
+ * floor in `running.locks`; a pool left as it is passes, as in core's
+ * canUpdateConfig.
+ */
+export function checkForm(typed: SetupForm, running?: RunningRound): { config: DebateConfig | null; errors: FieldErrors } {
+  const form = withRoundLocks(typed, running);
   const errors: FieldErrors = {};
   const interactive = form.timeMode === "interactive";
 
@@ -152,11 +220,14 @@ export function checkForm(form: SetupForm, running?: RunningRound): { config: De
     }),
   ) as Record<TeamSide, { name: string; speakers: [string, string, string]; replySpeaker: 1 | 2 }>;
 
-  const lengths = Object.fromEntries(SLOT_IDS.map((id) => [id, duration(`speeches.${id}.length`, form.speeches[id].length, !interactive)]));
+  const speechMs = duration("speechLength", form.speechLength, true);
+  const replyMs = duration("replyLength", form.replyLength, true);
 
   const pools = Object.fromEntries(
     SIDES.map((side) => {
       const id = `pools.${side}` as const;
+      const lockedMs = lockedPoolMs(side, running);
+      if (interactive && lockedMs !== undefined) return [side, lockedMs];
       const ms = duration(id, form.pools[side], interactive);
       const above = running?.locks.poolAboveMs[side] ?? null;
       const unchanged = running?.config.timeMode === "interactive" && running.config.teamPoolMs?.[side] === ms;
@@ -172,47 +243,32 @@ export function checkForm(form: SetupForm, running?: RunningRound): { config: De
   const questionMs = seconds("question", true);
   const safeMs = seconds("safe", false);
 
-  if (Object.keys(errors).length > 0) return { config: null, errors };
+  if (Object.keys(errors).length > 0 || speechMs === undefined || replyMs === undefined) return { config: null, errors };
 
-  const base = createWsdConfig({
+  // createWsdConfig gives every regular speech speechMs with POIs, and both replies replyMs without.
+  const config = createWsdConfig({
     language: form.language,
     timeMode: form.timeMode,
     prop: teams.prop,
     opp: teams.opp,
+    speechMs,
+    replyMs,
     openingProtectedMs,
     closingProtectedMs,
     questionMs,
     safeMs,
   });
-  const config: DebateConfig = {
-    ...base,
-    speeches: base.speeches.map((slot) => {
-      const { durationMs: _default, ...rest } = slot;
-      const length = lengths[slot.id];
-      const poiAllowed = form.speeches[slot.id as SlotId].poiAllowed;
-      return length === undefined ? { ...rest, poiAllowed } : { ...rest, durationMs: length, poiAllowed };
-    }),
-  };
   if (interactive) config.teamPoolMs = { prop: pools.prop, opp: pools.opp };
   // The form's own checks cover everything validateConfig checks; this is the backstop.
   return validateConfig(config).length > 0 ? { config: null, errors } : { config, errors };
 }
 
-/** Which team and speaker give each speech (SPEC.md "Speech order"). */
-export const SLOT_SPEAKER: Record<SlotId, { side: TeamSide; position: Position | "reply" }> = {
-  "prop-1st": { side: "prop", position: 1 },
-  "opp-1st": { side: "opp", position: 1 },
-  "prop-2nd": { side: "prop", position: 2 },
-  "opp-2nd": { side: "opp", position: 2 },
-  "prop-3rd": { side: "prop", position: 3 },
-  "opp-3rd": { side: "opp", position: 3 },
-  "opp-reply": { side: "opp", position: "reply" },
-  "prop-reply": { side: "prop", position: "reply" },
-};
+/** Which of the team's speakers gives its reply in `config`: its 1st or 2nd. */
+function replySpeakerOf(config: DebateConfig, side: TeamSide): 1 | 2 {
+  const reply = config.speeches.find((s) => s.id === `${side}-reply`);
+  return reply?.speakerId === config.teams[side].speakers[1]?.id ? 2 : 1;
+}
 
-/** The name the form gives the speaker of `slotId`. */
-export function slotSpeakerName(form: SetupForm, slotId: SlotId): string {
-  const { side, position } = SLOT_SPEAKER[slotId];
-  const team = form.teams[side];
-  return team.speakers[(position === "reply" ? team.replySpeaker : position) - 1] ?? "";
+function isReply(slotId: string): boolean {
+  return slotId.endsWith("-reply");
 }

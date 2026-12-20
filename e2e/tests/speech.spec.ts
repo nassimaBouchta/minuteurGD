@@ -8,7 +8,7 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   await createRound(page);
   await expectBand(page, "waiting");
   await expect(band(page)).toContainText("Sara");
-  await expect(clock(page)).toHaveText("8:00");
+  await expect(clock(page)).toHaveText("5:00");
 
   await control(page, "Start speech").click(); // 10:00:10
   await expectBand(page, "protected");
@@ -16,7 +16,7 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
 
   // A request at 0:59 is refused (protected time); at 1:00 it is allowed.
   await wait(page, 59_000);
-  await expect(clock(page)).toHaveText("7:01");
+  await expect(clock(page)).toHaveText("4:01");
   await expect(requestButton(page, ALI)).toBeDisabled();
   await expect(requests(page)).toContainText("Protected time");
   await wait(page, 1_000);
@@ -43,9 +43,9 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   await expect(page.getByTestId("question")).toContainText("Question from Karim");
   await expect(page.getByTestId("question")).toContainText("0:15");
   await expect(popup(page, "opp-1").getByRole("button", { name: "Accept" })).toBeDisabled();
-  await expect(clock(page)).toHaveText("6:59");
+  await expect(clock(page)).toHaveText("3:59");
   await wait(page, 10_000);
-  await expect(clock(page)).toHaveText("6:59");
+  await expect(clock(page)).toHaveText("3:59");
   await expect(page.getByTestId("question")).toContainText("0:05");
 
   // Question time ends: the clock resumes and safe time starts again.
@@ -57,22 +57,22 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   await expect(popup(page, "opp-1")).toBeVisible();
 
   // Closing protected time (0:30 left) clears every popup, later ones included.
-  await wait(page, 389_000 - DEFAULT_SAFE_MS); // 10:07:55
+  await wait(page, 209_000 - DEFAULT_SAFE_MS); // 10:04:55
   await expect(clock(page)).toHaveText("0:30");
   await expectBand(page, "protected");
   await expect(page.getByTestId("popups").locator("li")).toHaveCount(0);
 
-  // At 0:00 the speech ends on its own: 8:00 of speaking time, 8:15 after Start.
+  // At 0:00 the speech ends on its own: 5:00 of speaking time, 5:15 after Start.
   await wait(page, 29_999);
   await expect(clock(page)).toHaveText("0:01");
   await wait(page, 1);
   await expectBand(page, "waiting");
   await expect(page.getByTestId("speech")).toHaveText("1st Opposition");
-  await expect(clock(page)).toHaveText("8:00");
+  await expect(clock(page)).toHaveText("5:00");
 
   await control(page, "Event log").click();
   const ended = page.getByTestId("event-log").locator("li", { hasText: "Speech ended" });
-  await expect(ended).toContainText("10:08:25");
+  await expect(ended).toContainText("10:05:25");
   await expect(ended).toContainText("Automatic");
 });
 
@@ -85,7 +85,7 @@ test("the reply speech has no POIs", async ({ page }) => {
     await control(page, "End speech").click();
   }
   await expect(page.getByTestId("speech")).toHaveText("Opposition reply");
-  await expect(clock(page)).toHaveText("4:00");
+  await expect(clock(page)).toHaveText("2:00");
   await control(page, "Start speech").click();
   await expectBand(page, "noPois");
   await expect(band(page)).toContainText("No POIs");

@@ -89,30 +89,37 @@ The admin picks one language for the whole round: French, English or Arabic, the
 
 ### Speech order (WSD default)
 
-| # | Speech | Team | Default length | POIs allowed |
+| # | Speech | Team | Length | POIs allowed |
 | --- | --- | --- | --- | --- |
-| 1 | 1st Proposition | Prop | 8:00 | Yes |
-| 2 | 1st Opposition | Opp | 8:00 | Yes |
-| 3 | 2nd Proposition | Prop | 8:00 | Yes |
-| 4 | 2nd Opposition | Opp | 8:00 | Yes |
-| 5 | 3rd Proposition | Prop | 8:00 | Yes |
-| 6 | 3rd Opposition | Opp | 8:00 | Yes |
-| 7 | Opposition reply | Opp | 4:00 | No |
-| 8 | Proposition reply | Prop | 4:00 | No |
+| 1 | 1st Proposition | Prop | Speech length | Yes |
+| 2 | 1st Opposition | Opp | Speech length | Yes |
+| 3 | 2nd Proposition | Prop | Speech length | Yes |
+| 4 | 2nd Opposition | Opp | Speech length | Yes |
+| 5 | 3rd Proposition | Prop | Speech length | Yes |
+| 6 | 3rd Opposition | Opp | Speech length | Yes |
+| 7 | Opposition reply | Opp | Reply length | No |
+| 8 | Proposition reply | Prop | Reply length | No |
 
-The order is fixed in v1. Lengths and the POI flag per speech are editable. In interactive mode, speeches draw from the team pools instead of their own lengths (see Time modes).
+The order is fixed in v1. Two settings give every speech its length: the speech length sets the six regular speeches of both teams, and the reply length sets both replies (see Timing settings). POIs are always allowed in the regular speeches and never in the replies; the setup form and the settings panel have no setting for them.
+
+The config keeps a length and a POI flag for each speech (see Config shape): the setup form writes the speech length into every regular speech and the reply length into both replies, with POIs on for regular speeches and off for replies. A config that allows POIs in a reply is rejected with `INVALID_COMMAND`, when the round is created and in a settings change. In interactive mode, speeches draw from the team pools instead of their own lengths (see Time modes).
 
 ### Timing settings
 
-| Setting | Example | Notes |
+The values below are the setup form’s defaults.
+
+| Setting | Default | Notes |
 | --- | --- | --- |
 | Time mode | Individual | Individual or Interactive (see Time modes) |
-| Speech length | 8:00 | Per speech, individual mode only |
-| Team pool | 28:00 | Per team, interactive mode only. The default covers the team’s three speeches and its reply (3 × 8:00 + 4:00) |
+| Speech length | 5:00 | All six regular speeches, both teams. In interactive mode it only sets the default team pool |
+| Reply length | 2:00 | Both reply speeches. In interactive mode it only sets the default team pool |
+| Team pool | 17:00 | Per team, interactive mode only. Default: 3 × speech length + reply length, so it covers the team’s three speeches and its reply. On the setup screen, a team’s pool is recalculated whenever either length changes, unless the admin has typed that pool by hand. In the settings panel during the round, a pool changes only when the admin edits it: changing a length never changes a pool |
 | Opening protected time | 60 s | The first part of each speech (individual) or of the team’s pool (interactive), counted in speaking time |
 | Closing protected time | 30 s | The last part of each speech (individual) or of the team’s pool (interactive) |
 | Question time | 15 s | Length of an accepted POI; always runs in full, unless the admin ends the speech or undoes the Accept |
 | Safe time | 15 s | Set by admin. Cooldown after a POI response or after question time ends. The default `DEFAULT_SAFE_MS = 15_000` is a placeholder until a final default is chosen |
+
+In the settings panel, a field always shows what Save sends. While a field is locked (the pool of the team that is speaking, the time mode once the first speech has started, a reply speaker once that reply has started; see above), it shows the round’s value, whatever it held before. When the lock ends, it shows its own value again: the one the admin typed before the lock, or else the round’s value when the panel was opened.
 
 ### Config shape
 
@@ -136,8 +143,8 @@ interface SpeechSlot {
   label: string;                   // "1st Proposition"
   team: "prop" | "opp";
   speakerId: string;
-  durationMs?: number;             // individual mode only
-  poiAllowed: boolean;
+  durationMs?: number;             // used in individual mode only
+  poiAllowed: boolean;             // always false in a reply; the setup form sets true for regular speeches
 }
 ```
 
@@ -147,21 +154,21 @@ Both modes use the same speech order; they differ only in where a speaker’s ti
 
 ### Individual mode
 
-- Each speech has its own length (for example 8:00).
+- Each speech has its own length: the speech length for the regular speeches, the reply length for the replies (by default 5:00 and 2:00).
 - Time left = speech length minus time used in this speech.
 - Unused time is lost when the speaker ends their speech.
 - Opening protected time is the first part of each speech and closing protected time its last part.
 
 ### Interactive mode
 
-- Each team has one shared pool (for example 28:00).
+- Each team has one shared pool (by default 17:00: 3 × speech length + reply length).
 - Speakers still speak in the fixed order; each draws from their team’s pool for as long as they speak. This includes the team’s reply speech.
 - Time left for the current speaker = whatever remains in the team pool.
 - If a speaker uses the whole pool, so the speech ends at 0:00, the team’s remaining speeches are skipped, including its reply: those speakers do not speak. A speech that ends before 0:00 never skips a speech.
 - The admin can change a team’s pool between its speeches, but not while one of its speakers is speaking (see Debate setup).
 - Protected time belongs to the team’s whole pool, not to each speech. The first part of the pool is opening protected (default 60 s) and its last part is closing protected (default 30 s); the admin sets both lengths.
 - A speaker who starts after the pool’s opening protected time is used up has no opening protected time. A speaker who starts while some of it is left gets only what is left.
-- The reply speech has POIs off by default. Because it comes last, a team that keeps time for its reply spends its closing protected time in the reply, so its 3rd speaker has no closing protected time. This is intended.
+- The reply speech has no POIs. Because it comes last, a team that keeps time for its reply spends its closing protected time in the reply, so its 3rd speaker has no closing protected time. This is intended.
 
 ### Rules for both modes
 
@@ -183,7 +190,7 @@ The speaker starts and ends their own speech; the admin can override every step.
 6. **Round finished.** All speeches are ended or skipped. The log is kept, so the admin can still undo, for example a mis-tapped Done on the last reply.
 7. **Round closed.** The admin closes the round. Every device deletes its copy of the log, and the relay deletes its own. A round nobody closes is deleted 24 h after its last event: by the relay, and by the admin app the next time it opens.
 
-A speech without POIs (the reply speeches, by default) has no protected or open phases: it runs in a single no-POI phase from Start to its end.
+A speech without POIs (the reply speeches) has no protected or open phases: it runs in a single no-POI phase from Start to its end.
 
 The admin can pause a running speech at any time. Everything freezes (the speaking clock, question time and safe time), and resuming returns to the exact state the speech was in. While paused, only the admin can end the speech; the speaker’s Done is rejected with `PAUSED`.
 
@@ -210,7 +217,7 @@ These rules are the core of the app. The reducer must enforce every one, and eac
 ### Requesting
 
 1. Only opponents of the current speaker can request a POI.
-2. A request is accepted only if all of these hold: the speech is running and not paused; it allows POIs (reply speeches do not, by default); it is in open time (not opening or closing protected time); safe time is not active; no question time is active.
+2. A request is accepted only if all of these hold: the speech is running and not paused; it allows POIs (reply speeches do not); it is in open time (not opening or closing protected time); safe time is not active; no question time is active.
 3. Several opponents can have popups at the same time.
 4. **One popup per opponent.** A new request from an opponent who already has a popup (pending or later) replaces it.
 
@@ -408,7 +415,7 @@ A popup exists per opponent, never more than one. Asking again replaces it, both
 - `usedMs(speech, now)` = `usedMs + (runningSince !== null ? now - runningSince : 0)`
 - `remainingMs(state, now)`: speech length or team pool minus used time, never below 0. Between speeches, the time the next speech will have: its length in individual mode, or what is left of its team’s pool in interactive mode. 0 before the round is created and once it is finished.
 - `countdownMs(countdown, now)`: question time or safe time left, frozen while paused, never below 0
-- `phase(state, now)`: `waiting | openingProtected | open | closingProtected | question | noPois | finished`, returned with two flags: `safe` (safe time is running, only in open time) and `paused`. `noPois` is a speech without POIs (the replies, by default). Between speeches the phase is `waiting`; `finished` means every speech is ended or skipped.
+- `phase(state, now)`: `waiting | openingProtected | open | closingProtected | question | noPois | finished`, returned with two flags: `safe` (safe time is running, only in open time) and `paused`. `noPois` is a speech without POIs (the replies). Between speeches the phase is `waiting`; `finished` means every speech is ended or skipped.
 - `canRequest(state, now, askerId)` and `canAnswer(state, now, askerId?, answer?)`, used by both the reducer and the UI to enable buttons. When an action is not allowed, they return the rejection reason, so the UI can show why.
 
 ### Events
@@ -448,7 +455,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `PROTECTED_TIME` | A POI request in opening or closing protected time |
 | `SAFE_TIME` | A POI request during safe time |
 | `QUESTION_ACTIVE` | A POI request, an answer, or the speaker’s Done during question time |
-| `POI_NOT_ALLOWED` | A POI request in a speech without POIs (the replies, by default) |
+| `POI_NOT_ALLOWED` | A POI request in a speech without POIs (the replies) |
 | `NOT_SPEAKER` | Start, Done or an answer from a debater who is not the current speaker |
 | `NO_SUCH_POPUP` | An answer or a withdrawal for a popup that does not exist |
 | `NOT_RUNNING` | A command that needs a running speech when none is running |
@@ -456,7 +463,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NAME_TAKEN` | A claim for a name another device holds |
 | `NOT_ADMIN` | An admin-only command from a debater |
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
-| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure, changes the speaking team’s pool, empties a pool with a speech still to give, or changes the time mode after the first speech has started (see Debate setup) |
+| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure, changes the speaking team’s pool, empties a pool with a speech still to give, changes the time mode after the first speech has started, or allows POIs in a reply (see Debate setup) |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
 | `POOL_EMPTY` | Start on a speech whose team’s pool is used up (interactive mode; only an undo can leave a pool so, see Debate setup) |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
@@ -540,7 +547,7 @@ TypeScript everywhere, so the same rules code runs on the admin device, the rela
 | Round data after the end | Not kept | No database: the round’s Durable Object deletes its stored log when the admin closes the round, or 24 h after its last event, and the admin device clears its copy the same way (its 24 h check runs when the admin app opens) |
 | Unit tests | Vitest | Every acceptance test for the core |
 | End-to-end tests | Playwright | Several browser contexts in one test play admin and phones |
-| Hosting | Cloudflare Workers free plan: one Worker serves the web app as static assets and runs the relay’s Durable Objects. Deployed with Wrangler | Free for non-profit use. Free-plan limit: 100,000 Durable Object requests per day, and WebSocket messages count as requests; one round with about 10 phones uses a few thousand |
+| Hosting | Cloudflare Workers free plan: one Worker serves the web app as static assets and runs the relay’s Durable Objects. Deployed with Wrangler. Until milestone 4, it serves the static assets only (see Build plan, Club release) | Free for non-profit use. Free-plan limit: 100,000 Durable Object requests per day, and WebSocket messages count as requests; one round with about 10 phones uses a few thousand |
 
 ## Time sync, reconnection and offline
 
@@ -580,9 +587,9 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 
 ### Admin
 
-1. **Setup:** round language, team names, speakers and roles, time mode, all timing settings, POI flag per speech.
+1. **Setup:** round language, team names, speakers and roles, time mode, and the timing settings: speech length, reply length, team pools (interactive mode), protected, question and safe times.
 2. **Lobby:** the QR code, the list of speakers with claimed or unclaimed status, a button to release a claim, a Start round button. Start round only switches the admin screen to live control; it is not an event.
-3. **Live control:** current speech, big clock, phase, all popups, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
+3. **Live control:** current speech, big clock, phase, all popups, Request POI on a debater’s behalf, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
 
 ### Join (debater, after scanning)
 
@@ -610,6 +617,7 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
 - Most of the screen: current speech label, speaker name, very large time left, the phase as a full-width band, the question countdown when active, and the next speech.
 - POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered.
+- While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
 - Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention.
 - No dialogs over the clock: confirmations appear inline in the control bar.
 - The event log is hidden by default and opens as a side panel when the admin needs it.
@@ -660,8 +668,8 @@ Waiting has no border, so it never looks like open time: the room must never con
 
 ### Buttons
 
-- Primary (Start, Done, Request POI): `ink` background, `on-ink` text.
-- Secondary: `bg` background, `ink` border and text.
+- Primary (Start, Done, and Request POI on the phones): `ink` background, `on-ink` text.
+- Secondary: `bg` background, `ink` border and text. The admin’s Request POI buttons are small secondary buttons (see Admin live screen on the projector).
 - Accept: `accept` background, white text, labelled “Accept”.
 - Later: `accent` background, `ink` text, labelled “Later”.
 - Decline: `decline` background, white text, labelled “Decline”.
@@ -746,7 +754,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] The other team’s pool is unaffected.
 - [ ] Opening protected time covers the first 60 s of the team’s pool: a speaker who starts after 40 s of the pool are used gets 20 s, and one who starts after 60 s gets none.
 - [ ] Closing protected time is the last 30 s of the team’s pool.
-- [ ] The reply speech draws from the team pool and has POIs off by default.
+- [ ] The reply speech draws from the team pool and never has POIs: a config that allows them in a reply is rejected with `INVALID_COMMAND`.
 - [ ] In interactive mode, a change to the pool of the team that is speaking is rejected with `INVALID_COMMAND` until that speech ends.
 - [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
 - [ ] A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.
@@ -787,6 +795,8 @@ Build from the inside out: rules first, network last. Each milestone ends with s
 5. **Join and phones.** QR code, name claiming, claim tokens, and the three debater views.
 6. **Clock sync and offline.** Offset estimation against the relay, Reconnecting banner, outage handling, Wake Lock and vibration.
 7. **Polish.** Timing presets stored on the admin device, and visual polish for the projected screen.
+
+**Club release.** After milestone 2, the single-device version goes to the owner’s debate club for testing, and milestones 3–6 wait for its feedback. It brings two pieces forward: offline loading with `vite-plugin-pwa` (from milestone 6), so the admin page opens and reloads without internet after a first visit, and hosting on Cloudflare as a static site, served by Workers static assets with no Worker script and no Durable Objects (from milestone 4).
 
 ## Instructions for the coding agent
 
