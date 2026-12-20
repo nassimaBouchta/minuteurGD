@@ -189,7 +189,7 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
 
         {interactive && (
           <div className="grid gap-4 @md:grid-cols-2">
-            <p className="text-sm @md:col-span-2">{t.setup.poolFollows}</p>
+            <p className="text-sm @md:col-span-2">{mode === "create" ? t.setup.poolFollows : t.setup.poolsFixed}</p>
             {SIDES.map((side) => {
               const locked = locks?.pools[side] ?? false;
               return (

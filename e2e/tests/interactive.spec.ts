@@ -7,19 +7,23 @@ test("speakers draw from their team's pool, and the settings lock what cannot ch
   await createRound(page, { mode: "interactive" });
   await expect(clock(page)).toHaveText("17:00");
 
-  // In the settings panel a new speech length moves both pools. When the
-  // Proposition's speech starts, its pool locks and goes back to the round's
-  // value, so the change can still be saved.
+  // In the settings panel a new speech length moves no pool: a pool changes
+  // only when it is typed. When the Proposition's speech starts, its pool
+  // locks and goes back to the round's value, so the change can still be saved.
   await control(page, "Settings").click();
   const settings = page.getByTestId("panel-settings");
   const propPool = settings.getByLabel("Proposition pool");
   const oppPool = settings.getByLabel("Opposition pool");
+  await expect(settings).toContainText("changing a length does not change the pools");
   await settings.getByLabel("Speech length").fill("6:00");
-  await expect(propPool).toHaveValue("20:00");
-  await expect(oppPool).toHaveValue("20:00");
+  await expect(propPool).toHaveValue("17:00");
+  await expect(oppPool).toHaveValue("17:00");
+  await propPool.fill("20:00");
+  await oppPool.fill("20:00");
   await control(page, "Start speech").click();
   await expect(propPool).toBeDisabled();
   await expect(propPool).toHaveValue("17:00");
+  await expect(oppPool).toHaveValue("20:00");
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings).toHaveCount(0);
 
@@ -29,7 +33,7 @@ test("speakers draw from their team's pool, and the settings lock what cannot ch
   await expect(page.getByTestId("pool-opp")).toContainText("20:00");
 
   // During the Proposition's speech, its pool and the time mode are locked,
-  // and a length change moves only the Opposition's pool.
+  // and a length change moves neither pool.
   await control(page, "Settings").click();
   await expect(settings.locator("input[type=radio]").first()).toBeDisabled();
   await expect(settings).toContainText("Locked once the first speech has started");
@@ -38,7 +42,7 @@ test("speakers draw from their team's pool, and the settings lock what cannot ch
   await expect(oppPool).toBeEnabled();
   await settings.getByLabel("Reply length").fill("3:00");
   await expect(propPool).toHaveValue("17:00");
-  await expect(oppPool).toHaveValue("21:00");
+  await expect(oppPool).toHaveValue("20:00");
   await settings.getByRole("button", { name: "Cancel" }).click();
 
   await endSpeech(page);

@@ -39,8 +39,12 @@ export interface SetupForm {
   replyLength: string;
   /** m:ss, interactive mode only */
   pools: Record<TeamSide, string>;
-  /** The pools the admin has typed: they no longer follow the lengths. */
-  poolTyped: Record<TeamSide, boolean>;
+  /**
+   * The pools that follow the lengths (3 × speech + reply). On the setup
+   * screen both do until the admin types them; in the settings panel none
+   * does, so a pool changes only when the admin edits it.
+   */
+  poolFollows: Record<TeamSide, boolean>;
   /** Whole seconds */
   openingProtected: string;
   closingProtected: string;
@@ -80,7 +84,7 @@ export function defaultForm(language: Language): SetupForm {
     speechLength: formatClock(FORM_SPEECH_MS),
     replyLength: formatClock(FORM_REPLY_MS),
     pools: { prop: pool, opp: pool },
-    poolTyped: { prop: false, opp: false },
+    poolFollows: { prop: true, opp: true },
     openingProtected: formatSeconds(DEFAULT_OPENING_PROTECTED_MS),
     closingProtected: formatSeconds(DEFAULT_CLOSING_PROTECTED_MS),
     question: formatSeconds(DEFAULT_QUESTION_MS),
@@ -90,8 +94,8 @@ export function defaultForm(language: Language): SetupForm {
 
 /**
  * The form showing an existing config, for the settings panel: the lengths
- * of its first regular speech and first reply. A pool other than
- * 3 × speech + reply counts as typed, so it does not follow the lengths.
+ * of its first regular speech and first reply. Its pools do not follow the
+ * lengths: during the round, a length change never changes a pool.
  */
 export function formFromConfig(config: DebateConfig): SetupForm {
   const team = (side: TeamSide): TeamForm => {
@@ -104,8 +108,8 @@ export function formFromConfig(config: DebateConfig): SetupForm {
   };
   const speechMs = config.speeches.find((s) => !isReply(s.id))?.durationMs ?? FORM_SPEECH_MS;
   const replyMs = config.speeches.find((s) => isReply(s.id))?.durationMs ?? FORM_REPLY_MS;
-  const followMs = defaultPoolMs(speechMs, replyMs);
-  const poolMs = (side: TeamSide) => config.teamPoolMs?.[side] ?? followMs;
+  // An individual-mode config has no pools: show the default ones, in case the admin switches mode.
+  const poolMs = (side: TeamSide) => config.teamPoolMs?.[side] ?? defaultPoolMs(speechMs, replyMs);
   return {
     language: config.language,
     timeMode: config.timeMode,
@@ -113,7 +117,7 @@ export function formFromConfig(config: DebateConfig): SetupForm {
     speechLength: formatClock(speechMs),
     replyLength: formatClock(replyMs),
     pools: { prop: formatClock(poolMs("prop")), opp: formatClock(poolMs("opp")) },
-    poolTyped: { prop: poolMs("prop") !== followMs, opp: poolMs("opp") !== followMs },
+    poolFollows: { prop: false, opp: false },
     openingProtected: formatSeconds(config.openingProtectedMs),
     closingProtected: formatSeconds(config.closingProtectedMs),
     question: formatSeconds(config.questionMs),
@@ -123,8 +127,7 @@ export function formFromConfig(config: DebateConfig): SetupForm {
 
 /**
  * The form with a new speech or reply length. Once both lengths are times
- * above 0, every pool the admin has not typed becomes 3 × speech + reply.
- * A locked pool still shows and sends the round's value (withRoundLocks).
+ * above 0, every pool that follows the lengths becomes 3 × speech + reply.
  */
 export function withLength(form: SetupForm, field: LengthField, value: string): SetupForm {
   const next: SetupForm = field === "speechLength" ? { ...form, speechLength: value } : { ...form, replyLength: value };
@@ -132,13 +135,13 @@ export function withLength(form: SetupForm, field: LengthField, value: string): 
   const replyMs = parseDuration(next.replyLength);
   if (speechMs === null || replyMs === null || speechMs <= 0 || replyMs <= 0) return next;
   const pool = formatClock(defaultPoolMs(speechMs, replyMs));
-  const follows = (side: TeamSide) => !form.poolTyped[side];
+  const follows = (side: TeamSide) => form.poolFollows[side];
   return { ...next, pools: { prop: follows("prop") ? pool : next.pools.prop, opp: follows("opp") ? pool : next.pools.opp } };
 }
 
 /** The form with a pool the admin typed: from now on it keeps its value when the lengths change. */
 export function withPool(form: SetupForm, side: TeamSide, value: string): SetupForm {
-  return { ...form, pools: { ...form.pools, [side]: value }, poolTyped: { ...form.poolTyped, [side]: true } };
+  return { ...form, pools: { ...form.pools, [side]: value }, poolFollows: { ...form.poolFollows, [side]: false } };
 }
 
 /** While the round runs: the config it runs with, and settingsLocks' locks and pool floors. */
@@ -153,11 +156,12 @@ function lockedPoolMs(side: TeamSide, running: RunningRound | undefined): number
 }
 
 /**
- * The form as the settings panel shows and sends it. A field locked while
- * the round runs (the time mode, a reply speaker, a pool) holds the round's
- * value, whatever it held when the lock began: for example a pool
- * recalculated from the lengths, or a mode picked but not saved, just
- * before a Start. Every other field is as typed.
+ * The form as the settings panel shows and sends it: a field always shows
+ * what Save sends. A field locked while the round runs (the time mode, a
+ * reply speaker, a pool) holds the round's value, whatever it held when the
+ * lock began: for example a pool or a mode changed but not saved just before
+ * a Start. Once the lock ends, the field shows its own value again. Every
+ * other field is as typed.
  */
 export function withRoundLocks(form: SetupForm, running?: RunningRound): SetupForm {
   if (running === undefined) return form;

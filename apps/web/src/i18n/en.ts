@@ -107,6 +107,7 @@ export const en = {
     speechLength: "Speech length",
     replyLength: "Reply length",
     poolFollows: "Each team's pool follows the lengths (3 × speech length + reply length) until you type it yourself.",
+    poolsFixed: "During the round, changing a length does not change the pools. Edit them here.",
     create: "Create round",
     save: "Save settings",
     cancel: "Cancel",

@@ -87,20 +87,24 @@ describe("the setup form", () => {
     for (const config of [individual, interactive]) expect(configOf(formFromConfig(config))).toEqual(config);
   });
 
-  it("shows a pool as typed only when it is not 3 × speech length + reply length", () => {
+  it("in the settings panel, keeps every pool when a length changes", () => {
     const config = createWsdConfig({ ...NAMES, timeMode: "interactive", speechMs: 6 * MIN, replyMs: 3 * MIN, teamPoolMs: 21 * MIN });
-    expect(formFromConfig(config).poolTyped).toEqual({ prop: false, opp: false });
-    config.teamPoolMs = { prop: 22 * MIN, opp: 21 * MIN };
-    expect(formFromConfig(config)).toMatchObject({ pools: { prop: "22:00", opp: "21:00" }, poolTyped: { prop: true, opp: false } });
+    let form = formFromConfig(config);
+    expect(form.poolFollows).toEqual({ prop: false, opp: false });
+    form = withLength(withLength(form, "speechLength", "7:00"), "replyLength", "2:00");
+    expect(form.pools).toEqual({ prop: "21:00", opp: "21:00" });
+    const next = configOf(form);
+    expect(next.teamPoolMs).toEqual({ prop: 21 * MIN, opp: 21 * MIN });
+    expect(next.speeches.map((s) => s.durationMs)).toEqual([...Array<number>(6).fill(7 * MIN), 2 * MIN, 2 * MIN]);
   });
 });
 
-describe("pools follow the lengths", () => {
+describe("on the setup screen, pools follow the lengths", () => {
   it("until the admin types them", () => {
     let form = withLength(defaultForm("en"), "speechLength", "6:00");
     expect(form).toMatchObject({ speechLength: "6:00", pools: { prop: "20:00", opp: "20:00" } });
     form = withPool(form, "opp", "18:00");
-    expect(form.poolTyped).toEqual({ prop: false, opp: true });
+    expect(form.poolFollows).toEqual({ prop: true, opp: false });
     form = withLength(form, "replyLength", "3:00");
     expect(form).toMatchObject({ replyLength: "3:00", pools: { prop: "21:00", opp: "18:00" } });
   });
@@ -182,7 +186,7 @@ describe("field errors", () => {
     });
 
     it("shows and sends the round's value for a locked pool, whatever the field holds", () => {
-      // The pool was recalculated from the lengths, then its team started speaking.
+      // The pools were typed but not saved, then the Proposition started speaking.
       const form = interactive({ prop: "9:30", opp: "9:30" });
       const locked = { config, locks: { ...UNLOCKED, pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
       expect(withRoundLocks(form, locked).pools).toEqual({ prop: "8:00", opp: "9:30" });
@@ -192,11 +196,15 @@ describe("field errors", () => {
       expect(checkForm({ ...form, pools: { prop: "nope", opp: "9:30" } }, locked).errors).toEqual({});
     });
 
-    it("keeps a locked pool following the lengths, so it shows 3 × speech + reply once its lock ends", () => {
-      const form = withLength(interactive({ prop: "8:00", opp: "8:00" }), "speechLength", "7:00");
+    it("shows a field's own value again once its lock ends, so a field always shows what Save sends", () => {
+      // The Proposition's pool was typed but not saved, then its team spoke; a length change moves no pool.
+      const form = withLength(withPool(formFromConfig(config), "prop", "9:00"), "speechLength", "7:00");
       const locked = { config, locks: { ...UNLOCKED, pools: { prop: true, opp: false }, poolAboveMs: { prop: 60_000, opp: null } } };
-      expect(withRoundLocks(form, locked).pools).toEqual({ prop: "8:00", opp: "23:00" });
-      expect(withRoundLocks(form, running(60_000, null)).pools).toEqual({ prop: "23:00", opp: "23:00" });
+      expect(withRoundLocks(form, locked).pools).toEqual({ prop: "8:00", opp: "8:00" });
+      expect(checkForm(form, locked).config?.teamPoolMs).toEqual({ prop: 8 * MIN, opp: 8 * MIN });
+      const unlocked = running(60_000, null);
+      expect(withRoundLocks(form, unlocked).pools).toEqual({ prop: "9:00", opp: "8:00" });
+      expect(checkForm(form, unlocked).config?.teamPoolMs).toEqual({ prop: 9 * MIN, opp: 8 * MIN });
     });
 
     it("shows and sends the round's time mode and reply speaker once they are locked", () => {

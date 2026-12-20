@@ -100,6 +100,7 @@ export const fr: Messages = {
     speechLength: "Durée des discours",
     replyLength: "Durée des répliques",
     poolFollows: "La réserve de chaque équipe suit les durées (3 × durée des discours + durée des répliques) tant que vous ne la saisissez pas vous-même.",
+    poolsFixed: "Pendant le débat, modifier une durée ne change pas les réserves. Modifiez-les ici.",
     create: "Créer le débat",
     save: "Enregistrer",
     cancel: "Fermer sans enregistrer",
