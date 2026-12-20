@@ -108,14 +108,6 @@ export function createWsdConfig(input: WsdConfigInput): DebateConfig {
   return config;
 }
 
-/**
- * Checks a config against the WSD rules: 3 speakers per team with unique ids
- * (none equal to "admin" or "auto"), the 8 speeches in the fixed order, each
- * reply given by the team's 1st or 2nd speaker, a positive length per speech
- * in individual mode, positive team pools in interactive mode, and timings
- * that are whole, non-negative milliseconds (question time positive).
- * Returns the problems found; an empty list means the config is valid.
- */
 const RESERVED_IDS: ReadonlySet<string> = new Set([ADMIN, AUTO]);
 
 /** The fixed WSD order: each speech's team and which speaker gives it. */
@@ -135,10 +127,11 @@ const isWholeMs = (n: unknown): n is number => typeof n === "number" && Number.i
 /**
  * Checks a config against the WSD rules: 3 speakers per team with unique ids
  * (none equal to "admin" or "auto"), the 8 speeches in the fixed order, each
- * reply given by the team's 1st or 2nd speaker, a positive length per speech
- * in individual mode, positive team pools in interactive mode, and timings
- * that are whole, non-negative milliseconds (question time positive).
- * Returns the problems found; an empty list means the config is valid.
+ * reply given by the team's 1st or 2nd speaker and without POIs, a positive
+ * length per speech in individual mode, positive team pools in interactive
+ * mode, and timings that are whole, non-negative milliseconds (question time
+ * positive). Returns the problems found; an empty list means the config is
+ * valid.
  */
 export function validateConfig(config: DebateConfig): string[] {
   const problems: string[] = [];
@@ -184,6 +177,7 @@ export function validateConfig(config: DebateConfig): string[] {
             : `${where}: must be given by the team's speaker ${expected.position}`,
         );
       }
+      if (expected.position === "reply" && slot.poiAllowed) problems.push(`${where}: a reply has no POIs`);
       if (slot.durationMs !== undefined && !isWholeMs(slot.durationMs)) problems.push(`${where}: invalid length`);
       if (config.timeMode === "individual" && !(isWholeMs(slot.durationMs) && slot.durationMs > 0)) {
         problems.push(`${where}: needs a length in individual mode`);

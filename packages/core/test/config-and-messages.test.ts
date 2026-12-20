@@ -24,6 +24,10 @@ describe("validateConfig", () => {
       const c = testConfig();
       return { ...c, speeches: c.speeches.map((s) => (s.id === "opp-reply" ? { ...s, speakerId: "opp-3" } : s)) };
     }],
+    ["a reply with POIs", () => {
+      const c = testConfig();
+      return { ...c, speeches: c.speeches.map((s) => (s.id === "opp-reply" ? { ...s, poiAllowed: true } : s)) };
+    }],
     ["a speech of length 0 in individual mode", () => {
       const c = testConfig();
       return { ...c, speeches: c.speeches.map((s) => (s.id === "prop-1st" ? { ...s, durationMs: 0 } : s)) };

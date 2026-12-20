@@ -102,7 +102,7 @@ The admin picks one language for the whole round: French, English or Arabic, the
 
 The order is fixed in v1. Two settings give every speech its length: the speech length sets the six regular speeches of both teams, and the reply length sets both replies (see Timing settings). POIs are always allowed in the regular speeches and never in the replies; the setup form and the settings panel have no setting for them.
 
-The config keeps a length and a POI flag for each speech (see Config shape): the setup form writes the speech length into every regular speech and the reply length into both replies, with POIs on for regular speeches and off for replies. In interactive mode, speeches draw from the team pools instead of their own lengths (see Time modes).
+The config keeps a length and a POI flag for each speech (see Config shape): the setup form writes the speech length into every regular speech and the reply length into both replies, with POIs on for regular speeches and off for replies. A config that allows POIs in a reply is rejected with `INVALID_COMMAND`, when the round is created and in a settings change. In interactive mode, speeches draw from the team pools instead of their own lengths (see Time modes).
 
 ### Timing settings
 
@@ -142,7 +142,7 @@ interface SpeechSlot {
   team: "prop" | "opp";
   speakerId: string;
   durationMs?: number;             // used in individual mode only
-  poiAllowed: boolean;             // the setup form sets true for regular speeches, false for replies
+  poiAllowed: boolean;             // always false in a reply; the setup form sets true for regular speeches
 }
 ```
 
@@ -461,7 +461,7 @@ A rejected command returns a reason code, which the UI shows as a translated mes
 | `NAME_TAKEN` | A claim for a name another device holds |
 | `NOT_ADMIN` | An admin-only command from a debater |
 | `BAD_TOKEN` | A debater command with a missing or wrong claim token |
-| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure, changes the speaking team’s pool, empties a pool with a speech still to give, or changes the time mode after the first speech has started (see Debate setup) |
+| `INVALID_COMMAND` | A malformed command, or one that makes no sense in the current state: starting a speech while one is running, a device claiming a second name, Later on a popup that is already later, a settings change that does not keep the round’s structure, changes the speaking team’s pool, empties a pool with a speech still to give, changes the time mode after the first speech has started, or allows POIs in a reply (see Debate setup) |
 | `NOTHING_TO_UNDO` | `UNDO` with no action left to cancel, including when the latest action is the Start of a speech that has ended |
 | `POOL_EMPTY` | Start on a speech whose team’s pool is used up (interactive mode; only an undo can leave a pool so, see Debate setup) |
 | `ROUND_FINISHED` | Any command after the round is finished, except `UNDO` and closing the round; and every command after the round is closed |
@@ -752,7 +752,7 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] The other team’s pool is unaffected.
 - [ ] Opening protected time covers the first 60 s of the team’s pool: a speaker who starts after 40 s of the pool are used gets 20 s, and one who starts after 60 s gets none.
 - [ ] Closing protected time is the last 30 s of the team’s pool.
-- [ ] The reply speech draws from the team pool and has POIs off by default.
+- [ ] The reply speech draws from the team pool and never has POIs: a config that allows them in a reply is rejected with `INVALID_COMMAND`.
 - [ ] In interactive mode, a change to the pool of the team that is speaking is rejected with `INVALID_COMMAND` until that speech ends.
 - [ ] A settings change that leaves a team’s pool at or below what the team has already used, while it still has a speech to give, is rejected with `INVALID_COMMAND`.
 - [ ] A settings change never skips a speech, even when an undo replays it against an earlier state: a speech whose team’s pool is empty waits, showing 0:00, until the admin raises the pool.

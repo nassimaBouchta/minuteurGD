@@ -112,8 +112,11 @@ describe("Interactive mode", () => {
     rejected(round.request("opp-2", startAt + 70_000), "PROTECTED_TIME");
   });
 
-  it("The reply speech draws from the team pool and has POIs off by default.", () => {
+  it("The reply speech draws from the team pool and never has POIs: a config that allows them in a reply is rejected with `INVALID_COMMAND`.", () => {
     const round = createRound({ timeMode: "interactive" });
+    const config = testConfig({ timeMode: "interactive" });
+    const replyPois: DebateConfig = { ...config, speeches: config.speeches.map((s) => (s.id === "prop-reply" ? { ...s, poiAllowed: true } : s)) };
+    rejected(round.admin({ type: "UPDATE_CONFIG", config: replyPois }, T0), "INVALID_COMMAND");
     const replyAt = startSlot(round, "opp-reply", T0); // each earlier speech used 10 s
 
     expect(speechOf(round.state).settings).toMatchObject({ poiAllowed: false, limitMs: POOL_MS, usedBeforeMs: 30_000 });
