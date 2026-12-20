@@ -122,3 +122,11 @@ test("a setting changed in the open settings panel just before it locks shows th
   await settings.getByRole("button", { name: "Save settings" }).click();
   await expect(settings).toHaveCount(0);
 });
+
+test("an unknown address opens the admin screen", async ({ page }) => {
+  for (const path of ["/", "/admin/x", "/nowhere?y=1"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.locator("form")).toBeVisible();
+  }
+});
