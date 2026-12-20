@@ -113,11 +113,13 @@ The values below are the setup form’s defaults.
 | Time mode | Individual | Individual or Interactive (see Time modes) |
 | Speech length | 5:00 | All six regular speeches, both teams. In interactive mode it only sets the default team pool |
 | Reply length | 2:00 | Both reply speeches. In interactive mode it only sets the default team pool |
-| Team pool | 17:00 | Per team, interactive mode only. Default: 3 × speech length + reply length, so it covers the team’s three speeches and its reply. The setup form recalculates a team’s pool whenever either length changes, unless the admin has typed that pool by hand. While a pool is locked (see above), the settings panel shows and keeps the round’s value; so do the time mode and a reply speaker once they are locked |
+| Team pool | 17:00 | Per team, interactive mode only. Default: 3 × speech length + reply length, so it covers the team’s three speeches and its reply. On the setup screen, a team’s pool is recalculated whenever either length changes, unless the admin has typed that pool by hand. In the settings panel during the round, a pool changes only when the admin edits it: changing a length never changes a pool |
 | Opening protected time | 60 s | The first part of each speech (individual) or of the team’s pool (interactive), counted in speaking time |
 | Closing protected time | 30 s | The last part of each speech (individual) or of the team’s pool (interactive) |
 | Question time | 15 s | Length of an accepted POI; always runs in full, unless the admin ends the speech or undoes the Accept |
 | Safe time | 15 s | Set by admin. Cooldown after a POI response or after question time ends. The default `DEFAULT_SAFE_MS = 15_000` is a placeholder until a final default is chosen |
+
+In the settings panel, a field always shows what Save sends. While a field is locked (the pool of the team that is speaking, the time mode once the first speech has started, a reply speaker once that reply has started; see above), it shows the round’s value, whatever it held before. When the lock ends, it shows its own value again: the one the admin typed before the lock, or else the round’s value when the panel was opened.
 
 ### Config shape
 
