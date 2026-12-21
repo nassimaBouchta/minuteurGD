@@ -40,13 +40,14 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   // Accept during safe time: question time, and the speaker's clock stops.
   await popup(page, "opp-3").getByRole("button", { name: "Accept" }).click(); // 1:01 used, 10:01:11
   await expectBand(page, "question");
-  await expect(page.getByTestId("question")).toContainText("Question from Karim");
-  await expect(page.getByTestId("question")).toContainText("0:15");
+  await expect(band(page)).toContainText("Karim");
+  await expect(page.getByTestId("question-left")).toHaveText("0:15");
+  await expect(page.getByText("0:15", { exact: true }), "the question countdown is shown once, in the band").toHaveCount(1);
   await expect(popup(page, "opp-1").getByRole("button", { name: "Accept" })).toBeDisabled();
   await expect(clock(page)).toHaveText("3:59");
   await wait(page, 10_000);
   await expect(clock(page)).toHaveText("3:59");
-  await expect(page.getByTestId("question")).toContainText("0:05");
+  await expect(page.getByTestId("question-left")).toHaveText("0:05");
 
   // Question time ends: the clock resumes and safe time starts again.
   await wait(page, 5_000); // 10:01:26

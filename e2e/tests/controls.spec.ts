@@ -59,7 +59,7 @@ test("a reload during question time resumes the round where it was", async ({ pa
   await wait(page, 5_000);
   await page.reload();
   await expectBand(page, "question");
-  await expect(page.getByTestId("question")).toContainText("0:10");
+  await expect(page.getByTestId("question-left")).toHaveText("0:10");
   await expect(clock(page)).toHaveText("4:00");
   await wait(page, 10_000);
   await expectBand(page, "safe");

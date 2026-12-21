@@ -10,7 +10,7 @@ import type { CSSProperties } from "react";
 import { Countdown } from "../components/Countdown.tsx";
 import { Name } from "../components/Name.tsx";
 import { Button, Reason } from "../components/ui.tsx";
-import { fill, LanguageScope, useT } from "../i18n/index.tsx";
+import { LanguageScope, useT } from "../i18n/index.tsx";
 import type { SlotId } from "../i18n/index.tsx";
 import { PhaseBand } from "../live/PhaseBand.tsx";
 import { liveView } from "../live/view.ts";
@@ -117,12 +117,6 @@ function SpeechPanel({ view }: { view: LiveView }) {
       <div className="live-clock-cell" data-zone="clock" style={{ "--clock-em": emWidth(view.clockWidest) } as CSSProperties}>
         <Countdown ms={view.clockMs} testId="clock" className="live-clock" />
       </div>
-      {view.question !== null && (
-        <p className="flex items-center gap-4 text-3xl font-semibold" data-testid="question">
-          <span>{fill(t.live.questionFrom, { name: <Name>{view.question.askerName}</Name> })}</span>
-          <Countdown ms={view.question.leftMs} className="text-5xl" />
-        </p>
-      )}
       {view.next !== null && (
         <p className="live-next">
           <span className="font-semibold">{t.live.next}</span> {t.slot[view.next.slot.id as SlotId]} · <Name>{view.next.speakerName}</Name>

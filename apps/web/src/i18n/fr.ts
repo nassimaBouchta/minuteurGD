@@ -120,7 +120,6 @@ export const fr: Messages = {
 
   live: {
     next: "Ensuite",
-    questionFrom: "Question de {name}",
     pool: "Réserve",
     pois: "Points d'information",
     noRequests: "Aucune demande",
