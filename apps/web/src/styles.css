@@ -27,5 +27,180 @@
 @layer base {
   html {
     @apply bg-bg font-sans text-ink;
+    /* A long name wraps instead of widening the page. */
+    overflow-wrap: break-word;
+  }
+}
+
+/*
+ * The live screen (SPEC.md "Admin live screen on the projector" and
+ * "Ergonomics"): one grid of four rows, the band, the content, the Request POI
+ * row and the control bar. The bars take their own rows and the content
+ * shrinks to what is left. Every track that holds the content is
+ * minmax(0, ...), and every box in it has min-height: 0, so nothing inside,
+ * not even a size in container units, can make the grid grow.
+ */
+@layer components {
+  .live {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* The speech with its POIs, and the side panel while one is open. */
+  .live-content {
+    display: grid;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-content[data-panel] {
+    grid-template-columns: minmax(0, 1fr) min(44rem, 50%);
+  }
+  .live-panel {
+    min-height: 0;
+    overflow-y: auto;
+    border-inline-start: 2px solid var(--color-ink);
+  }
+
+  /* A size container: what is inside scales with the space it has. */
+  .live-main {
+    min-width: 0;
+    min-height: 0;
+    container: live-main / size;
+  }
+  .live-stage {
+    display: grid;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 0px;
+  }
+  .live-stage[data-popups] {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 34%, 26rem);
+  }
+  /* In a tall or narrow area, the POIs go below the speech. */
+  @container live-main (aspect-ratio < 5 / 4) or (width < 36rem) {
+    .live-stage,
+    .live-stage[data-popups] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 0fr);
+    }
+    .live-stage[data-popups] {
+      grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+  }
+  /* In a short area, the next speech gives way to the clock. */
+  @container live-main (height < 22rem) {
+    .live-next {
+      display: none;
+    }
+  }
+
+  .live-speech {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "label" "speaker" "clock" "next" "pools";
+    justify-items: center;
+    text-align: center;
+    padding: clamp(0.5rem, 2.5cqmin, 1.5rem);
+  }
+  .live-label {
+    grid-area: label;
+    font-size: clamp(1.125rem, 4.5cqmin, 2.5rem);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .live-speaker {
+    grid-area: speaker;
+    font-size: clamp(1.125rem, 4.5cqmin, 2.5rem);
+    line-height: 1.2;
+  }
+  /* The clock's cell takes the height the other lines leave. It is a size container, so the clock fits it. */
+  .live-clock-cell {
+    grid-area: clock;
+    justify-self: stretch;
+    min-height: 0;
+    container: live-clock / size;
+    display: grid;
+    place-items: center;
+  }
+  /* As large as the cell allows: its height, or its width for the widest time of the round (--clock-em, in em). */
+  .live-clock {
+    font-size: min(100cqh, 100cqw / (var(--clock-em) * 1.04));
+    font-weight: 700;
+    line-height: 1;
+  }
+  .live-next {
+    grid-area: next;
+    font-size: clamp(1rem, 3cqmin, 1.5rem);
+    line-height: 1.3;
+  }
+  .live-pools {
+    grid-area: pools;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 2rem;
+    font-size: clamp(1rem, 3cqmin, 1.5rem);
+    line-height: 1.3;
+  }
+
+  .live-popups {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-content: start;
+    gap: 0.75rem;
+    overflow: hidden;
+    padding: clamp(0.5rem, 2.5cqmin, 1.5rem);
+  }
+  .live-popup-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* The phase band. Its height fits the Paused label, the largest, so switching bands does not move the layout. */
+  .live-band {
+    --band-border: clamp(4px, 0.75vmin, 8px);
+    --band-pad: clamp(0.25rem, 1.2vmin, 0.75rem);
+    --band-label: clamp(1.5rem, 5.5vmin, 3.25rem);
+    --band-paused: clamp(2rem, 7.5vmin, 4.5rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: clamp(1rem, 3vmin, 2rem);
+    row-gap: 0.25rem;
+    border-width: var(--band-border);
+    border-style: solid;
+    padding-block: var(--band-pad);
+    padding-inline: clamp(0.75rem, 3vmin, 2rem);
+    min-height: calc(var(--band-paused) * 1.1 + 2 * var(--band-pad) + 2 * var(--band-border));
+  }
+  .live-band-label {
+    font-size: var(--band-label);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .live-band[data-band="paused"] .live-band-label {
+    font-size: var(--band-paused);
+  }
+  .live-band-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75em;
+    min-width: 0;
+    font-size: clamp(1.25rem, 4.5vmin, 2.75rem);
+    font-weight: 600;
+    line-height: 1.15;
   }
 }

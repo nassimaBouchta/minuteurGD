@@ -39,7 +39,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
   if (confirm !== null) {
     const ending = confirm === "end";
     return (
-      <footer className={bar} data-testid="controls">
+      <footer className={bar} data-testid="controls" data-zone="controls">
         <span className="font-semibold">{ending ? t.controls.confirmEnd : t.controls.confirmClose}</span>
         <Button
           size="sm"
@@ -60,7 +60,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
   }
 
   return (
-    <footer className={bar} data-testid="controls">
+    <footer className={bar} data-testid="controls" data-zone="controls">
       {view.start !== null && slotId !== undefined && (
         <>
           <Button size="sm" variant="primary" disabled={!view.start.ok} onClick={() => send({ type: "START_SPEECH", slotId })}>

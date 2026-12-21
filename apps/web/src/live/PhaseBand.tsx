@@ -9,13 +9,9 @@ import type { LiveView } from "./view.ts";
 export function PhaseBand({ view }: { view: LiveView }) {
   const t = useT();
   return (
-    <div
-      data-testid="band"
-      data-band={view.band}
-      className={`flex min-h-24 items-center justify-between gap-6 border-8 px-8 py-3 ${BAND_CLASSES[view.band]}`}
-    >
-      <span className={`font-bold ${view.band === "paused" ? "text-6xl" : "text-4xl"}`}>{t.band[view.band]}</span>
-      <span className="flex items-center gap-4 text-3xl font-semibold">
+    <div data-testid="band" data-zone="band" data-band={view.band} className={`live-band ${BAND_CLASSES[view.band]}`}>
+      <span className="live-band-label">{t.band[view.band]}</span>
+      <span className="live-band-detail">
         {view.band === "safe" && <Countdown ms={view.safeLeftMs} testId="safe-left" />}
         {view.band === "question" && view.question !== null && (
           <>

@@ -6,6 +6,7 @@
 import { canUpdateConfig } from "@debate-timer/core";
 import type { Command, Language, RejectionReason } from "@debate-timer/core";
 import { useCallback, useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { Countdown } from "../components/Countdown.tsx";
 import { Name } from "../components/Name.tsx";
 import { Button, Reason } from "../components/ui.tsx";
@@ -23,6 +24,11 @@ import { SettingsPanel } from "./SettingsPanel.tsx";
 
 /** How long a rejection message stays in the control bar. */
 const MESSAGE_MS = 6_000;
+
+/** The clock's bold tabular digit and colon in the bundled Inter, in em (measured): "17:00" is 2.85 em wide. */
+const DIGIT_EM = 0.647;
+const COLON_EM = 0.269;
+const emWidth = (time: string) => [...time].reduce((width, c) => width + (c === ":" ? COLON_EM : DIGIT_EM), 0);
 
 /** `onClosed` is called once the admin has closed the round; the host is disposed by then. */
 export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (language: Language) => void }) {
@@ -58,18 +64,19 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
 
   return (
     <LanguageScope language={language}>
-      <div className="flex h-dvh flex-col">
+      {/* Four rows (styles.css, "live"): the band, the content, the Request POI row, the control bar. */}
+      <div className="live">
         <PhaseBand view={view} />
-        <div className="flex min-h-0 flex-1">
-          {/* With a side panel open, the popups go under the speech so the clock keeps its width. */}
-          <main
-            className={`grid min-h-0 flex-1 gap-6 p-6 ${pois && shown === null ? "grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]" : ""} ${shown !== null ? "overflow-y-auto" : ""}`}
-          >
-            <SpeechPanel view={view} />
-            {pois && <PopupPanel view={view} send={send} />}
+        <div className="live-content" data-zone="content" data-panel={shown ?? undefined}>
+          <main className="live-main">
+            {/* The POIs sit beside the speech, or below it in a tall or narrow area. */}
+            <div className="live-stage" data-popups={pois ? "" : undefined}>
+              <SpeechPanel view={view} />
+              {pois && <PopupPanel view={view} send={send} />}
+            </div>
           </main>
           {shown !== null && (
-            <aside className="w-[min(44rem,50%)] shrink-0 overflow-y-auto border-s-2 border-ink" data-testid={`panel-${shown}`}>
+            <aside className="live-panel" data-testid={`panel-${shown}`}>
               {shown === "log" ? (
                 <EventLog log={authority.log} config={config} onClose={closePanel} />
               ) : (
@@ -96,18 +103,20 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
 function SpeechPanel({ view }: { view: LiveView }) {
   const t = useT();
   return (
-    <section className="@container flex min-w-0 flex-col items-center justify-center gap-4 text-center">
+    <section className="live-speech">
       {view.slot !== null && (
-        <h1 className="text-3xl font-bold" data-testid="speech">
+        <h1 className="live-label" data-testid="speech">
           {t.slot[view.slot.id as SlotId]}
         </h1>
       )}
       {view.speakerName !== null && (
-        <p className="text-3xl">
+        <p className="live-speaker" data-testid="speaker">
           <Name>{view.speakerName}</Name>
         </p>
       )}
-      <Countdown ms={view.clockMs} testId="clock" className="text-[min(30cqw,34vh)] leading-none font-bold" />
+      <div className="live-clock-cell" data-zone="clock" style={{ "--clock-em": emWidth(view.clockWidest) } as CSSProperties}>
+        <Countdown ms={view.clockMs} testId="clock" className="live-clock" />
+      </div>
       {view.question !== null && (
         <p className="flex items-center gap-4 text-3xl font-semibold" data-testid="question">
           <span>{fill(t.live.questionFrom, { name: <Name>{view.question.askerName}</Name> })}</span>
@@ -115,19 +124,19 @@ function SpeechPanel({ view }: { view: LiveView }) {
         </p>
       )}
       {view.next !== null && (
-        <p className="text-xl">
+        <p className="live-next">
           <span className="font-semibold">{t.live.next}</span> {t.slot[view.next.slot.id as SlotId]} · <Name>{view.next.speakerName}</Name>
         </p>
       )}
       {view.pools !== null && (
-        <dl className="flex flex-wrap justify-center gap-8 text-xl">
+        <dl className="live-pools">
           {view.pools.map((pool) => (
             <div key={pool.side} className="flex flex-col items-center" data-testid={`pool-${pool.side}`}>
               <dt>
                 {t.live.pool} · <Name>{pool.teamName}</Name>
               </dt>
               <dd>
-                <Countdown ms={pool.leftMs} className="text-3xl font-bold" />
+                <Countdown ms={pool.leftMs} className="text-[1.5em] font-bold" />
               </dd>
             </div>
           ))}
@@ -141,12 +150,12 @@ function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) =
   const t = useT();
   const blocked = view.popups.find((popup) => !popup.answers.accept.ok)?.answers.accept;
   return (
-    <section className="flex min-h-0 flex-col gap-3 overflow-y-auto" data-testid="popups">
-      <h2 className="text-2xl font-bold">{t.live.pois}</h2>
+    <section className="live-popups" data-testid="popups">
+      <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
       {view.popups.length === 0 ? (
         <p className="text-lg">{t.live.noRequests}</p>
       ) : (
-        <ol className="flex flex-col gap-3">
+        <ol className="live-popup-list">
           {view.popups.map((popup) => (
             <PopupItem key={popup.askerId} popup={popup} send={send} />
           ))}
@@ -162,8 +171,8 @@ function PopupItem({ popup, send }: { popup: PopupRow; send: (command: Command) 
   const { askerId, answers } = popup;
   return (
     <li className="flex flex-col gap-3 rounded-xl border-2 border-ink p-3" data-testid={`popup-${askerId}`} data-status={popup.status}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-2xl font-semibold">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="min-w-0 text-[clamp(1.125rem,3.5cqmin,1.5rem)] font-semibold">
           <Name>{popup.name}</Name>
         </span>
         <span className={`rounded-md px-2 py-0.5 font-semibold ${popup.status === "later" ? "bg-accent" : "border-2 border-ink"}`}>
@@ -194,12 +203,13 @@ function RequestRow({ view, send }: { view: LiveView; send: (command: Command) =
   // Every opponent gets the same answer from canRequest at a given moment.
   const blocked = view.requests.find((request) => !request.check.ok)?.check;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t-2 border-ink px-4 py-2" data-testid="requests">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-2 border-ink px-4 py-2" data-testid="requests" data-zone="requests">
       <span className="font-semibold">{t.live.requestPoi}</span>
       {view.requests.map((request) => (
         <Button
           key={request.askerId}
           size="sm"
+          className="max-w-full"
           disabled={!request.check.ok}
           onClick={() => send({ type: "REQUEST_POI", askerId: request.askerId })}
         >

@@ -27,7 +27,7 @@ export function Button({ variant = "secondary", size = "md", className = "", typ
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg border-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS} ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border-2 font-semibold pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS} ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
       {...rest}
     />
   );
