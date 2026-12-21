@@ -80,6 +80,17 @@
   .live-stage[data-popups] {
     grid-template-columns: minmax(0, 1fr) clamp(15rem, 34%, 26rem);
   }
+  /* The POI column comes and goes smoothly, and the clock with it; at once with reduced motion. */
+  .live-stage {
+    transition:
+      grid-template-columns 300ms ease-out,
+      grid-template-rows 300ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live-stage {
+      transition: none;
+    }
+  }
   /* In a tall or narrow area, the POIs go below the speech. */
   @container live-main (aspect-ratio < 5 / 4) or (width < 36rem) {
     .live-stage,

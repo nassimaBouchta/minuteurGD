@@ -124,7 +124,6 @@ export const ar: Messages = {
     next: "التالي",
     pool: "الرصيد",
     pois: "المداخلات",
-    noRequests: "لا توجد طلبات",
     requestPoi: "طلب مداخلة",
     accept: "قبول",
     later: "لاحقًا",

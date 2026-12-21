@@ -122,7 +122,6 @@ export const fr: Messages = {
     next: "Ensuite",
     pool: "Réserve",
     pois: "Points d'information",
-    noRequests: "Aucune demande",
     requestPoi: "Demander un point d'information",
     accept: "Accepter",
     later: "Plus tard",

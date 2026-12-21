@@ -129,7 +129,6 @@ export const en = {
     next: "Next",
     pool: "Pool",
     pois: "Points of information",
-    noRequests: "No requests",
     requestPoi: "Request POI",
     accept: "Accept",
     later: "Later",

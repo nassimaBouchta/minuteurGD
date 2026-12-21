@@ -57,7 +57,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
 
   const view = liveView(authority, now);
   const send = (command: Command) => setMessage(host.send(command));
-  const pois = view.requests.length > 0;
+  const popups = view.popups.length > 0;
   const settings = canUpdateConfig(state, now, config);
   // Settings close once they can no longer change (the round has finished).
   const shown: Panel = panel === "settings" && !settings.ok ? null : panel;
@@ -69,10 +69,10 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
         <PhaseBand view={view} />
         <div className="live-content" data-zone="content" data-panel={shown ?? undefined}>
           <main className="live-main">
-            {/* The POIs sit beside the speech, or below it in a tall or narrow area. */}
-            <div className="live-stage" data-popups={pois ? "" : undefined}>
+            {/* The POIs sit beside the speech, or below it in a tall or narrow area, only while there are some. */}
+            <div className="live-stage" data-popups={popups ? "" : undefined}>
               <SpeechPanel view={view} />
-              {pois && <PopupPanel view={view} send={send} />}
+              {popups && <PopupPanel view={view} send={send} />}
             </div>
           </main>
           {shown !== null && (
@@ -85,7 +85,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
             </aside>
           )}
         </div>
-        {pois && <RequestRow view={view} send={send} />}
+        {view.requests.length > 0 && <RequestRow view={view} send={send} />}
         <ControlBar
           view={view}
           send={send}
@@ -146,15 +146,11 @@ function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) =
   return (
     <section className="live-popups" data-testid="popups">
       <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
-      {view.popups.length === 0 ? (
-        <p className="text-lg">{t.live.noRequests}</p>
-      ) : (
-        <ol className="live-popup-list">
-          {view.popups.map((popup) => (
-            <PopupItem key={popup.askerId} popup={popup} send={send} />
-          ))}
-        </ol>
-      )}
+      <ol className="live-popup-list">
+        {view.popups.map((popup) => (
+          <PopupItem key={popup.askerId} popup={popup} send={send} />
+        ))}
+      </ol>
       {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
     </section>
   );
