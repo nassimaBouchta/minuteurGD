@@ -623,6 +623,102 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - The event log is hidden by default and opens as a side panel when the admin needs it.
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
 
+## Ergonomics
+
+The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie web*). Each rule is summarised in one line, then applied to this app. The rules hold on every screen and at every size the app must support: phones in portrait (360×640), tablets (768×1024), small laptops (1366×768), projectors (1024×768 and 1920×1080), browser zoom at 200%, and Arabic right-to-left.
+
+### 1. Architecture
+
+*The interface is structured so people know where they are and find things where they expect them.*
+
+- Each moment of the round has one screen: setup, then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
+- The live screen has four zones, top to bottom: the phase band, the content (the speech, and the POIs while there are some), the Request POI row, the control bar. Each zone keeps its place for the whole round.
+- The settings and the event log open beside the speech, or below it on a narrow screen. They never cover the clock.
+
+### 2. Visual organisation
+
+*The layout shows what matters most first, and groups what belongs together.*
+
+- The clock comes first: it takes all the space the other elements leave, as large as fits without overflowing. Then the band; the bars stay slim.
+- Nothing ever overlaps. The band and the bars take their own rows in the layout; the content shrinks to the space between them and its content fits it. Only the popup list and the side panels scroll, inside their own area; on the live screen the window itself never scrolls.
+- The POI column appears only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition, not a jump.
+- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the irreversible ones (End speech, Close round).
+
+### 3. Consistency
+
+*The same thing looks and behaves the same everywhere.*
+
+- Each piece of information appears in one place. A phase’s own countdown (safe time, question time) is in the phase band, with who is asking during question time, and nowhere else.
+- One style per kind of button (see Buttons), and one way to show why a control is disabled: its reason, written beside it, in the same style everywhere.
+- The same words for the same things on every screen, in each language (see Languages).
+
+### 4. Conventions
+
+*People bring habits from other software; the app follows them.*
+
+- Standard labels: Undo, Annuler and تراجع for undo; Pause and Resume.
+- Frequent actions come first in reading order, irreversible ones last, at the inline end. Arabic mirrors the whole layout through logical CSS properties and reading order, with no right-to-left rules of its own.
+- Times as m:ss, in Western digits (see Clock display).
+
+### 5. Information
+
+*People always know the state of the round and the result of what they did.*
+
+- The phase is always shown, in colour and in words (see Phase colours).
+- A disabled control says why. A rejected command shows its reason in the control bar for a few seconds. A failed save stays on screen until a save succeeds.
+
+### 6. Understanding
+
+*Every label and message is clear without explanation.*
+
+- Labels name the action and, where it helps, its object: End speech, Close round, Request POI with each debater’s name.
+- Names are shown exactly as typed. Phases are named, not only coloured.
+
+### 7. Assistance
+
+*The interface guides people toward the right action.*
+
+- The setup form says which fields follow others (the team pools follow the lengths on the setup screen), and a field error says what is expected, with an example.
+- A disabled control says why, so the admin knows what to wait for or what to change.
+
+### 8. Error handling
+
+*Errors are prevented first, then easy to recover from.*
+
+- The irreversible actions sit apart from the frequent ones, so they are hard to hit by mistake, and each asks for confirmation inline in the control bar.
+- Every other round action can be undone (see Undo by appending).
+- Form errors appear beside their field, in words, and nothing is sent until they are fixed.
+
+### 9. Speed
+
+*Frequent tasks take as few steps as possible.*
+
+- Frequent actions take one tap and ask for no confirmation; only End speech and Close round ask.
+- After the first visit, the app opens from the device, even without a network.
+
+### 10. Freedom
+
+*People stay in control and can change their mind.*
+
+- Undo for round actions, a way back from every confirmation, panels that close without saving, and settings that can change during the round within the rules (see Debate setup).
+
+### 11. Accessibility
+
+*Everyone can use the app, whatever their sight, device or language.*
+
+- Text contrast passes WCAG AA at least (see Contrast rules), and colour is never the only signal.
+- Readable from the back of the room: the clock, the band and the reasons beside disabled controls on the live screen are large and in full `ink`.
+- At 200% browser zoom nothing is lost, cut off or overlapping. Text sizes have minimums in `rem`, so zoom always makes text larger.
+- On touch screens, buttons are at least 44 px tall. Keyboard focus is always visible.
+- Arabic is fully right-to-left, and names in any script display correctly (see Languages).
+
+### 12. Satisfaction
+
+*Using the app is calm and pleasant.*
+
+- The live screen is stable: its zones keep their places, and only the POI column comes and goes, smoothly.
+- The bars stay quiet, so the room watches the speech.
+
 ## Visual design
 
 The app uses two brand colours on a white background: dark brown for text and strong states, peach for highlights.
