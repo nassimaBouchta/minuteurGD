@@ -1,6 +1,11 @@
 // The admin's controls: a slim, quiet bar along the bottom edge, so it does
 // not pull the room's attention (SPEC.md "Admin live screen on the projector").
 // Confirmations appear inline here, never as a dialog over the clock.
+//
+// Three groups in reading order: the frequent actions, the panels, then, at
+// the inline end and apart from the rest, the irreversible ones. Only logical
+// properties and the order of the elements place them, so an Arabic screen
+// mirrors the bar by itself.
 import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Reason } from "../components/ui.tsx";
@@ -34,7 +39,8 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
     if (!view.running) setConfirm((c) => (c === "end" ? null : c));
   }, [view.running]);
 
-  const bar = "flex min-h-14 flex-wrap items-center gap-3 border-t-2 border-ink bg-bg px-4 py-2";
+  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 max-md:gap-x-6 max-md:px-2";
+  const group = "flex flex-wrap items-center gap-2 md:gap-3";
 
   if (confirm !== null) {
     const ending = confirm === "end";
@@ -61,51 +67,60 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
 
   return (
     <footer className={bar} data-testid="controls" data-zone="controls">
-      {view.start !== null && slotId !== undefined && (
-        <>
-          <Button size="sm" variant="primary" disabled={!view.start.ok} onClick={() => send({ type: "START_SPEECH", slotId })}>
-            {t.controls.start}
-          </Button>
-          {!view.start.ok && <Reason>{t.rejection[view.start.reason]}</Reason>}
-        </>
-      )}
-      {view.running && (
-        <>
-          <Button size="sm" onClick={() => setConfirm("end")}>
-            {t.controls.end}
-          </Button>
+      <div className={group}>
+        {view.start !== null && slotId !== undefined && (
+          <>
+            <Button size="sm" variant="primary" disabled={!view.start.ok} onClick={() => send({ type: "START_SPEECH", slotId })}>
+              {t.controls.start}
+            </Button>
+            {!view.start.ok && <Reason>{t.rejection[view.start.reason]}</Reason>}
+          </>
+        )}
+        {view.running && (
           <Button size="sm" onClick={() => send({ type: paused ? "RESUME" : "PAUSE" })}>
             {paused ? t.controls.resume : t.controls.pause}
           </Button>
-        </>
-      )}
-      <Button size="sm" disabled={!view.undo.ok} onClick={() => send({ type: "UNDO" })}>
-        {t.controls.undo}
-      </Button>
-      {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
-      <Button
-        size="sm"
-        disabled={!settings.ok}
-        aria-pressed={panel === "settings"}
-        onClick={() => onPanel(panel === "settings" ? null : "settings")}
-      >
-        {t.controls.settings}
-      </Button>
-      {!settings.ok && <Reason>{t.rejection[settings.reason]}</Reason>}
-      <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
-        {t.controls.log}
-      </Button>
+        )}
+        <Button size="sm" disabled={!view.undo.ok} onClick={() => send({ type: "UNDO" })}>
+          {t.controls.undo}
+        </Button>
+        {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
+      </div>
 
-      <span className="flex-1" />
-      {message !== null && (
-        <span role="status" className="font-semibold">
-          {t.rejection[message]}
-        </span>
-      )}
-      {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
-      <Button size="sm" onClick={() => setConfirm("close")}>
-        {t.controls.closeRound}
-      </Button>
+      <div className={group}>
+        <Button
+          size="sm"
+          disabled={!settings.ok}
+          aria-pressed={panel === "settings"}
+          onClick={() => onPanel(panel === "settings" ? null : "settings")}
+        >
+          {t.controls.settings}
+        </Button>
+        {!settings.ok && <Reason>{t.rejection[settings.reason]}</Reason>}
+        <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
+          {t.controls.log}
+        </Button>
+      </div>
+
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
+        {message !== null && (
+          <span role="status" className="font-semibold">
+            {t.rejection[message]}
+          </span>
+        )}
+        {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
+        {/* Irreversible: apart from the frequent actions, after a line, and each confirmed. */}
+        <div className={`${group} border-s-2 border-ink ps-4 md:ps-6`} data-testid="irreversible">
+          {view.running && (
+            <Button size="sm" onClick={() => setConfirm("end")}>
+              {t.controls.end}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setConfirm("close")}>
+            {t.controls.closeRound}
+          </Button>
+        </div>
+      </div>
     </footer>
   );
 }

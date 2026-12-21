@@ -193,7 +193,7 @@ function RequestRow({ view, send }: { view: LiveView; send: (command: Command) =
   // Every opponent gets the same answer from canRequest at a given moment.
   const blocked = view.requests.find((request) => !request.check.ok)?.check;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-2 border-ink px-4 py-2" data-testid="requests" data-zone="requests">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-2 border-ink px-4 py-2 max-md:gap-x-2 max-md:px-2" data-testid="requests" data-zone="requests">
       <span className="font-semibold">{t.live.requestPoi}</span>
       {view.requests.map((request) => (
         <Button

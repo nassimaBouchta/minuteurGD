@@ -130,3 +130,23 @@ test("an unknown address opens the admin screen", async ({ page }) => {
     await expect(page.locator("form")).toBeVisible();
   }
 });
+
+test("End speech and Close round sit apart from the frequent actions, at the inline end", async ({ page }) => {
+  await createRound(page);
+  await control(page, "Start speech").click();
+  const box = async (name: string) => {
+    const found = await control(page, name).boundingBox();
+    if (found === null) throw new Error(`no ${name} button`);
+    return found;
+  };
+  const pause = await box("Pause");
+  const undo = await box("Undo");
+  const log = await box("Event log");
+  const end = await box("End speech");
+  const close = await box("Close round");
+  // In reading order: Pause, Undo, ..., Event log, then a wide gap, End speech, Close round.
+  expect(pause.x).toBeLessThan(undo.x);
+  expect(end.x - (log.x + log.width)).toBeGreaterThanOrEqual(40);
+  expect(close.x).toBeGreaterThan(end.x);
+  expect(close.x + close.width).toBeCloseTo(1280 - 16, 0);
+});
