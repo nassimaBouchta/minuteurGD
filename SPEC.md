@@ -615,12 +615,13 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 ### Admin live screen on the projector
 
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
-- Most of the screen: current speech label, speaker name, very large time left, the phase as a full-width band, the question countdown when active, and the next speech.
-- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered.
+- Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left as large as the screen allows, and the next speech. During question time, the band shows who is asking and the question countdown; they are not repeated under the clock.
+- The band, the content, the Request POI row and the control bar are the rows of one grid: the bars take their own space, and the content shrinks to what is left. Nothing overlaps, at any size (see Ergonomics).
+- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They are in a column beside the speech, or below it on a portrait screen, shown only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition.
 - While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
-- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention.
+- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest by a wide gap, the irreversible ones: end speech and close round.
 - No dialogs over the clock: confirmations appear inline in the control bar.
-- The event log is hidden by default and opens as a side panel when the admin needs it.
+- The event log is hidden by default and opens as a side panel when the admin needs it, like the settings. On a narrow screen a panel opens below the speech instead, so the clock stays visible.
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
 
 ## Ergonomics
@@ -753,7 +754,7 @@ The phase is shown as a full-width band on phones and on the admin’s projected
 | Paused | `bg` with a dashed `ink` border and a large “Paused” label | `ink` |
 | Round finished | `ink` | `on-ink` |
 
-Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal.
+Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal. The band also carries its phase’s own countdown: safe time left during safe time, and who is asking with the question time left during question time. Its text scales with the screen.
 
 Waiting has no border, so it never looks like open time: the room must never confuse “POIs allowed” with “nothing running”. `ink` at 60% opacity on white is about 4.7:1, which passes WCAG AA.
 
@@ -761,6 +762,7 @@ Waiting has no border, so it never looks like open time: the room must never con
 
 - Time left is rounded up to the whole second, so the clock shows 0:01 until the last second is over and 0:00 appears exactly when time runs out. Question time and safe time are shown the same way.
 - The clock and all numbers use Western digits 0–9 in every language, including Arabic.
+- The clock is as large as its area allows, in width and in height, and never overflows it.
 
 ### Buttons
 
@@ -770,7 +772,7 @@ Waiting has no border, so it never looks like open time: the room must never con
 - Later: `accent` background, `ink` text, labelled “Later”.
 - Decline: `decline` background, white text, labelled “Decline”.
 - Green and red are used only on Accept and Decline, so they always mean the speaker’s answer. Labels stay on the buttons, since red and green look alike to many colour-blind people.
-- Disabled: 40% opacity, with the reason written beside the button.
+- Disabled: 40% opacity, with the reason written beside the button in full `ink`, never faded with it, and large enough to read from the room on the live screen.
 - The labels above are the English texts. Every label is shown in the round’s language.
 
 ## Languages
