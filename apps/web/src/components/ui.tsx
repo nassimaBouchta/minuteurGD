@@ -33,9 +33,12 @@ export function Button({ variant = "secondary", size = "md", className = "", typ
   );
 }
 
-/** Why a control is disabled, written beside it (SPEC.md "Buttons"). */
+/**
+ * Why a control is disabled, written beside it (SPEC.md "Buttons"): in full
+ * ink, never faded with the control, and large enough to read from the room.
+ */
 export function Reason({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <span className={`text-sm text-ink ${className}`}>{children}</span>;
+  return <span className={`text-[clamp(1.125rem,2.2vmin,1.5rem)] leading-tight font-semibold text-ink ${className}`}>{children}</span>;
 }
 
 /** A field's error: ink text on the soft accent, never red. */

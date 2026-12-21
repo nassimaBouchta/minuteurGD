@@ -19,6 +19,15 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   await expect(clock(page)).toHaveText("4:01");
   await expect(requestButton(page, ALI)).toBeDisabled();
   await expect(requests(page)).toContainText("Protected time");
+  // The reason is readable from the room: full ink, nothing faded around it, semibold, at least 18 px.
+  const reason = await requests(page).getByText("Protected time", { exact: true }).evaluate((el) => {
+    let opacity = 1;
+    for (let e: Element | null = el; e !== null; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+    const style = getComputedStyle(el);
+    return { color: style.color, opacity, weight: Number(style.fontWeight), size: Number.parseFloat(style.fontSize) };
+  });
+  expect(reason).toMatchObject({ color: "rgb(44, 18, 0)", opacity: 1, weight: 600 });
+  expect(reason.size).toBeGreaterThanOrEqual(18);
   await wait(page, 1_000);
   await expectBand(page, "open");
   await expect(requestButton(page, ALI)).toBeEnabled();
