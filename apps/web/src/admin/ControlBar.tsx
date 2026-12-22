@@ -3,9 +3,10 @@
 // Confirmations appear inline here, never as a dialog over the clock.
 //
 // Three groups in reading order: the frequent actions, the panels, then, at
-// the inline end and apart from the rest, the irreversible ones. Only logical
-// properties and the order of the elements place them, so an Arabic screen
-// mirrors the bar by itself.
+// the inline end and apart from the rest, the actions that end something (End
+// speech, Close round), each confirmed. On a phone those take a row of their
+// own, below a line. Only logical properties and the order of the
+// elements place them, so an Arabic screen mirrors the bar by itself.
 import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Reason } from "../components/ui.tsx";
@@ -39,7 +40,8 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
     if (!view.running) setConfirm((c) => (c === "end" ? null : c));
   }, [view.running]);
 
-  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3";
+  // When the bar wraps on a wider screen, End speech and Close round stay a full 24 px below the row above (on a phone they have their own row).
+  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 sm:gap-y-6 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3";
   const group = "flex flex-wrap items-center gap-2 md:gap-3";
 
   if (confirm !== null) {
@@ -102,15 +104,18 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
         </Button>
       </div>
 
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 max-sm:basis-full">
         {message !== null && (
           <span role="status" className="font-semibold">
             {t.rejection[message]}
           </span>
         )}
         {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
-        {/* Irreversible: apart from the frequent actions, after a line, and each confirmed. */}
-        <div className={`${group} border-s-2 border-ink ps-4 md:ps-6`} data-testid="irreversible">
+        {/* Ending: apart from the frequent actions, after a line, and each confirmed. */}
+        <div
+          className={`${group} justify-end border-ink sm:border-s-2 sm:ps-4 md:ps-6 max-sm:basis-full max-sm:border-t-2 max-sm:pt-4`}
+          data-testid="ending"
+        >
           {view.running && (
             <Button size="sm" onClick={() => setConfirm("end")}>
               {t.controls.end}
