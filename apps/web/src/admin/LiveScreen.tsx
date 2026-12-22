@@ -68,7 +68,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
       <div className="live">
         <PhaseBand view={view} />
         <div className="live-content" data-zone="content" data-panel={shown ?? undefined}>
-          <main className="live-main">
+          <main className="live-main" data-zone="main">
             {/* The POIs sit beside the speech, or below it in a tall or narrow area, only while there are some. */}
             <div className="live-stage" data-popups={popups ? "" : undefined}>
               <SpeechPanel view={view} />
@@ -76,7 +76,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
             </div>
           </main>
           {shown !== null && (
-            <aside className="live-panel" data-testid={`panel-${shown}`}>
+            <aside className="live-panel" data-zone="panel" data-testid={`panel-${shown}`}>
               {shown === "log" ? (
                 <EventLog log={authority.log} config={config} onClose={closePanel} />
               ) : (
@@ -145,13 +145,15 @@ function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) =
   const blocked = view.popups.find((popup) => !popup.answers.accept.ok)?.answers.accept;
   return (
     <section className="live-popups" data-testid="popups">
-      <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
+        {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
+      </div>
       <ol className="live-popup-list">
         {view.popups.map((popup) => (
           <PopupItem key={popup.askerId} popup={popup} send={send} />
         ))}
       </ol>
-      {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
     </section>
   );
 }
@@ -195,17 +197,20 @@ function RequestRow({ view, send }: { view: LiveView; send: (command: Command) =
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-2 border-ink px-4 py-2 max-md:gap-x-2 max-md:px-2" data-testid="requests" data-zone="requests">
       <span className="font-semibold">{t.live.requestPoi}</span>
-      {view.requests.map((request) => (
-        <Button
-          key={request.askerId}
-          size="sm"
-          className="max-w-full"
-          disabled={!request.check.ok}
-          onClick={() => send({ type: "REQUEST_POI", askerId: request.askerId })}
-        >
-          <Name>{request.name}</Name>
-        </Button>
-      ))}
+      {/* On a phone, the opponents share one row, their names wrapping inside the buttons. */}
+      <div className="flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-3">
+        {view.requests.map((request) => (
+          <Button
+            key={request.askerId}
+            size="sm"
+            className="max-w-full"
+            disabled={!request.check.ok}
+            onClick={() => send({ type: "REQUEST_POI", askerId: request.askerId })}
+          >
+            <Name>{request.name}</Name>
+          </Button>
+        ))}
+      </div>
       {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
     </div>
   );

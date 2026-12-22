@@ -39,7 +39,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
     if (!view.running) setConfirm((c) => (c === "end" ? null : c));
   }, [view.running]);
 
-  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 max-md:gap-x-6 max-md:px-2";
+  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3";
   const group = "flex flex-wrap items-center gap-2 md:gap-3";
 
   if (confirm !== null) {
