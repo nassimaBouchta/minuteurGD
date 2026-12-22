@@ -205,7 +205,11 @@ function PopupItem({ popup, send }: { popup: PopupRow; send: (command: Command) 
   const t = useT();
   const { askerId, answers } = popup;
   return (
-    <li className="flex flex-col gap-3 rounded-xl border-2 border-ink p-3" data-testid={`popup-${askerId}`} data-status={popup.status}>
+    <li
+      className="flex flex-col gap-3 rounded-xl border-2 border-ink p-3 max-sm:gap-2 max-sm:p-2 short:gap-2 short:p-2"
+      data-testid={`popup-${askerId}`}
+      data-status={popup.status}
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="min-w-0 text-[clamp(1.125rem,3.5cqmin,1.5rem)] font-semibold">
           <Name>{popup.name}</Name>

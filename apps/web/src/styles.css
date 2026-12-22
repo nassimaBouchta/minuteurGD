@@ -224,14 +224,14 @@
     min-height: 0;
     grid-template-rows: auto minmax(0, 1fr);
     align-content: start;
-    gap: 0.75rem;
+    gap: clamp(0.5rem, 2cqmin, 0.75rem);
     overflow: hidden;
     padding: clamp(0.5rem, 2.5cqmin, 1.5rem);
   }
   .live-popup-list {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: clamp(0.5rem, 2cqmin, 0.75rem);
     min-height: 0;
     overflow-y: auto;
   }
@@ -239,11 +239,10 @@
   /*
    * The Request POI row. On a wide screen: the label, the reason while the
    * buttons are disabled, then the buttons, wrapping. On a narrow or short
-   * screen: one compact row, the label at the start and the buttons scrolling
-   * sideways, each at most as wide as the row (a long name wraps inside); the
-   * reason goes on a line below on a narrow screen, under the label on a
-   * short one. The buttons' padding, taken back by a negative margin, leaves
-   * room for the focus ring inside the scrolling area.
+   * screen: one compact row, the label and the reason under it at the start,
+   * and the buttons scrolling sideways, each at most as wide as the row (a
+   * long name wraps inside). The buttons' padding, taken back by a negative
+   * margin, leaves room for the focus ring inside the scrolling area.
    */
   .live-requests {
     display: flex;
@@ -274,7 +273,7 @@
   @media (width < 48rem), (height < 30rem) {
     .live-requests {
       display: grid;
-      grid-template-columns: fit-content(40%) minmax(0, 1fr);
+      grid-template-columns: fit-content(50%) minmax(0, 1fr);
       gap: 0.25rem 0.5rem;
       padding-inline: 0.5rem;
     }
@@ -292,16 +291,7 @@
       flex-shrink: 0;
     }
   }
-  @media (width < 48rem) and (height >= 30rem) {
-    .live-requests-caption {
-      display: contents;
-    }
-    .live-requests-caption > :not(:first-child) {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
-  }
-  @media (height < 30rem) {
+  @media (width < 48rem), (height < 30rem) {
     .live-requests-caption {
       flex-direction: column;
       align-items: start;
