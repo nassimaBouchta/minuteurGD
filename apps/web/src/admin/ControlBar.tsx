@@ -5,7 +5,8 @@
 // Three groups in reading order: the frequent actions, the panels, then, at
 // the inline end and apart from the rest, the actions that end something (End
 // speech, Close round), each confirmed. On a phone those take a row of their
-// own, below a line. Only logical properties and the order of the
+// own, below a line. On a short screen the bar keeps one row and scrolls
+// sideways, so the content keeps its height. Only logical properties and the order of the
 // elements place them, so an Arabic screen mirrors the bar by itself.
 import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
@@ -41,8 +42,9 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
   }, [view.running]);
 
   // When the bar wraps on a wider screen, End speech and Close round stay a full 24 px below the row above (on a phone they have their own row).
-  const bar = "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 sm:gap-y-6 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3";
-  const group = "flex flex-wrap items-center gap-2 md:gap-3";
+  const bar =
+    "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 sm:gap-y-6 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3 short:flex-nowrap short:overflow-x-auto";
+  const group = "flex flex-wrap items-center gap-2 md:gap-3 short:shrink-0 short:flex-nowrap";
 
   if (confirm !== null) {
     const ending = confirm === "end";
@@ -104,7 +106,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
         </Button>
       </div>
 
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 max-sm:basis-full">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 max-sm:basis-full short:shrink-0 short:flex-nowrap">
         {message !== null && (
           <span role="status" className="font-semibold">
             {t.rejection[message]}

@@ -237,16 +237,18 @@ function RequestRow({ view, send }: { view: LiveView; send: (command: Command) =
   const t = useT();
   // Every opponent gets the same answer from canRequest at a given moment.
   const blocked = view.requests.find((request) => !request.check.ok)?.check;
+  // On a narrow or short screen, one compact row whose buttons scroll sideways (styles.css, "live-requests").
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t-2 border-ink px-4 py-2 max-md:gap-x-2 max-md:px-2" data-testid="requests" data-zone="requests">
-      <span className="font-semibold">{t.live.requestPoi}</span>
-      {/* On a phone, the opponents share one row, their names wrapping inside the buttons. */}
-      <div className="flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-3">
+    <div className="live-requests" data-testid="requests" data-zone="requests">
+      <div className="live-requests-caption">
+        <span className="live-requests-label">{t.live.requestPoi}</span>
+        {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
+      </div>
+      <div className="live-requests-buttons">
         {view.requests.map((request) => (
           <Button
             key={request.askerId}
             size="sm"
-            className="max-w-full"
             disabled={!request.check.ok}
             onClick={() => send({ type: "REQUEST_POI", askerId: request.askerId })}
           >
@@ -254,7 +256,6 @@ function RequestRow({ view, send }: { view: LiveView; send: (command: Command) =
           </Button>
         ))}
       </div>
-      {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
     </div>
   );
 }
