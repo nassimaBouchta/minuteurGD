@@ -61,12 +61,13 @@
      * 12% and 22% of the window's height, read from 10 m (SPEC.md
      * "Ergonomics", rule 11). The speech never gets smaller than the clock at
      * its smallest, for the widest time of the round (--clock-em, in em, set
-     * in LiveScreen.tsx), with its margins. A panel always shows its heading.
+     * in LiveScreen.tsx), with its margins and the 2px line before an open
+     * panel. A panel always shows its heading.
      */
     --clock-min: calc(12dvh / 0.728);
     --clock-max: calc(22dvh / 0.728);
-    --speech-min-w: calc(var(--clock-min) * var(--clock-em) * 1.04 + 3rem);
-    --speech-min-h: calc(var(--clock-min) + 0.5rem);
+    --speech-min-w: calc(var(--clock-min) * var(--clock-em) * 1.04 + 3rem + 2px);
+    --speech-min-h: calc(var(--clock-min) + 0.5rem + 2px);
     --panel-head: 4.5rem;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -148,7 +149,8 @@
    * The slot: one panel, or the POIs above the open panel. The POIs keep
    * their first popup in full and grow up to every popup, or 60% if that is
    * less; the panel takes the rest and at least its heading. If even that is
-   * too much, the slot scrolls, the first popup still whole at the top.
+   * too much, the slot scrolls, the first popup still whole at the top (and,
+   * on a window too small for it, whole once scrolled to).
    */
   .live-slot {
     display: grid;
@@ -159,13 +161,13 @@
     overflow-x: hidden;
     overflow-y: auto;
   }
+  .live-slot[data-popups] {
+    grid-template-rows: minmax(var(--popups-first, 0px), 1fr);
+  }
   .live-slot[data-panel][data-popups] {
     grid-template-rows:
-      minmax(min(var(--popups-first, 50%), 100%), min(var(--popups-all, 50%), max(var(--popups-first, 50%), 60%)))
+      minmax(var(--popups-first, 50%), min(var(--popups-all, 50%), max(var(--popups-first, 50%), 60%)))
       minmax(var(--panel-head), 1fr);
-  }
-  .live-slot[data-panel] {
-    border-inline-start: 2px solid var(--color-ink);
   }
   .live-panel {
     min-height: 0;
@@ -174,18 +176,22 @@
   .live-slot[data-popups] .live-panel {
     border-block-start: 2px solid var(--color-ink);
   }
-  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
-    .live-slot[data-panel] {
-      border-inline-start: 0;
-      border-block-start: 2px solid var(--color-ink);
-    }
-  }
 
   /* A size container: what is inside scales with the space it has. */
   .live-main {
     min-width: 0;
     min-height: 0;
     container: live-main / size;
+  }
+  /* A line sets an open panel apart, drawn on the speech's side so the popups keep their width. */
+  .live-layout[data-panel] > .live-main {
+    border-inline-end: 2px solid var(--color-ink);
+  }
+  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+    .live-layout[data-panel] > .live-main {
+      border-inline-end: 0;
+      border-block-end: 2px solid var(--color-ink);
+    }
   }
 
   /*

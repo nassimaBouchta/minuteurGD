@@ -15,7 +15,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 /** Tighter on a phone, so the bars and the popups keep their buttons on fewer rows. */
 const SIZES = {
   sm: "px-3 py-1.5 text-sm max-sm:px-2",
-  md: "px-4 py-2 text-base max-sm:px-3 max-sm:text-sm",
+  md: "px-4 py-2 text-base max-sm:px-3 max-sm:text-sm short:px-3 short:text-sm",
   lg: "px-6 py-3 text-xl",
 };
 
