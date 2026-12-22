@@ -25,7 +25,7 @@ import { SettingsPanel } from "./SettingsPanel.tsx";
 /** How long a rejection message stays in the control bar. */
 const MESSAGE_MS = 6_000;
 
-/** The clock's bold tabular digit and colon in the bundled Inter, in em (measured): "17:00" is 2.85 em wide. */
+/** The clock's bold tabular digit and colon in the bundled Inter, in em (measured): "17:00" is 2.85 em wide. The layout keeps room for the widest time of the round. */
 const DIGIT_EM = 0.647;
 const COLON_EM = 0.269;
 const emWidth = (time: string) => [...time].reduce((width, c) => width + (c === ":" ? COLON_EM : DIGIT_EM), 0);
@@ -62,28 +62,32 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
   // Settings close once they can no longer change (the round has finished).
   const shown: Panel = panel === "settings" && !settings.ok ? null : panel;
 
+  const slot = { "data-popups": popups ? "" : undefined, "data-panel": shown ?? undefined };
+
   return (
     <LanguageScope language={language}>
       {/* Four rows (styles.css, "live"): the band, the content, the Request POI row, the control bar. */}
-      <div className="live">
+      <div className="live" style={{ "--clock-em": emWidth(view.clockWidest) } as CSSProperties}>
         <PhaseBand view={view} />
-        <div className="live-content" data-zone="content" data-panel={shown ?? undefined} data-popups={popups ? "" : undefined}>
-          <main className="live-main" data-zone="main">
-            {/* The POIs sit beside the speech, or below it in a tall or narrow area, only while there are some. */}
-            <div className="live-stage" data-popups={popups ? "" : undefined}>
+        <div className="live-content" data-zone="content">
+          <div className="live-layout" {...slot}>
+            <main className="live-main" data-zone="main">
               <SpeechPanel view={view} />
+            </main>
+            {/* The panel slot, beside the speech or below it: the POIs while there are some, then the open panel. */}
+            <div className="live-slot" data-zone="slot" {...slot}>
               {popups && <PopupPanel view={view} send={send} />}
-            </div>
-          </main>
-          {shown !== null && (
-            <aside className="live-panel" data-zone="panel" data-testid={`panel-${shown}`}>
-              {shown === "log" ? (
-                <EventLog log={authority.log} config={config} onClose={closePanel} />
-              ) : (
-                <SettingsPanel host={host} state={state} config={config} now={now} onDone={closePanel} />
+              {shown !== null && (
+                <aside className="live-panel" data-zone="panel" data-testid={`panel-${shown}`}>
+                  {shown === "log" ? (
+                    <EventLog log={authority.log} config={config} onClose={closePanel} />
+                  ) : (
+                    <SettingsPanel host={host} state={state} config={config} now={now} onDone={closePanel} />
+                  )}
+                </aside>
               )}
-            </aside>
-          )}
+            </div>
+          </div>
         </div>
         {view.requests.length > 0 && <RequestRow view={view} send={send} />}
         <ControlBar
@@ -114,7 +118,7 @@ function SpeechPanel({ view }: { view: LiveView }) {
           <Name>{view.speakerName}</Name>
         </p>
       )}
-      <div className="live-clock-cell" data-zone="clock" style={{ "--clock-em": emWidth(view.clockWidest) } as CSSProperties}>
+      <div className="live-clock-cell" data-zone="clock">
         <Countdown ms={view.clockMs} testId="clock" className="live-clock" />
       </div>
       {view.next !== null && (
@@ -143,8 +147,9 @@ function SpeechPanel({ view }: { view: LiveView }) {
 /**
  * Tells the content area how tall the POIs need to be, as two CSS variables:
  * --popups-first, the heading and the first popup in full, and --popups-all,
- * every popup. Below the speech, the POIs always show at least their first
- * popup's buttons in full, and the clock takes what is left (styles.css).
+ * every popup. The panel slot always shows at least the first popup's
+ * buttons in full, and the speech and the open panel take what is left
+ * (styles.css).
  * They are measured because CSS cannot size a track to "the first popup" and
  * still let it change size with a transition.
  */
