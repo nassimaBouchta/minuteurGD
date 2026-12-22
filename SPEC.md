@@ -615,13 +615,13 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 ### Admin live screen on the projector
 
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
-- Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left as large as the screen allows, and the next speech. During question time, the band shows who is asking and the question countdown; they are not repeated under the clock.
+- Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left as large as the screen allows, and the next speech. During question time, the band shows who is asking and the question countdown; they are not repeated under the clock. On a short screen, the next speech and the team pools give way to the clock.
 - The band, the content, the Request POI row and the control bar are the rows of one grid: the bars take their own space, and the content shrinks to what is left. Nothing overlaps, at any size (see Ergonomics).
 - POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They are in a column beside the speech, or below it on a portrait screen, shown only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition.
 - While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
 - Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest by a wide gap, the irreversible ones: end speech and close round.
 - No dialogs over the clock: confirmations appear inline in the control bar.
-- The event log is hidden by default and opens as a side panel when the admin needs it, like the settings. On a narrow screen a panel opens below the speech instead, so the clock stays visible.
+- The event log is hidden by default and opens as a side panel when the admin needs it, like the settings. On a narrow portrait screen a panel opens below the speech instead, so the clock stays visible.
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
 
 ## Ergonomics
@@ -634,13 +634,13 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 
 - Each moment of the round has one screen: setup, then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
 - The live screen has four zones, top to bottom: the phase band, the content (the speech, and the POIs while there are some), the Request POI row, the control bar. Each zone keeps its place for the whole round.
-- The settings and the event log open beside the speech, or below it on a narrow screen. They never cover the clock.
+- The settings and the event log open beside the speech, or below it on a narrow portrait screen. They never cover the clock.
 
 ### 2. Visual organisation
 
 *The layout shows what matters most first, and groups what belongs together.*
 
-- The clock comes first: it takes all the space the other elements leave, as large as fits without overflowing. Then the band; the bars stay slim.
+- The clock comes first: it takes all the space the other elements leave, as large as fits without overflowing. On a short screen, the next speech and the team pools give way to it (in interactive mode the clock is the speaking team’s pool). Then the band; the bars stay slim.
 - Nothing ever overlaps. The band and the bars take their own rows in the layout; the content shrinks to the space between them and its content fits it. Only the popup list and the side panels scroll, inside their own area; on the live screen the window itself never scrolls.
 - The POI column appears only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition, not a jump.
 - The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the irreversible ones (End speech, Close round).
