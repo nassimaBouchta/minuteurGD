@@ -1,16 +1,18 @@
 // The layout rules of SPEC.md "Ergonomics" as a check that runs in the page:
-// nothing overlaps, nothing overflows the window, and nothing essential is cut
-// off, and the clock is at least 32 px tall. It returns the problems it
-// finds, in words; an empty list means the screen is fine.
+// nothing overlaps, nothing overflows the window, nothing essential is cut
+// off, the clock is at least 32 px tall, and End speech and Close round keep
+// their distance from the other buttons. It returns the problems it finds, in
+// words; an empty list means the screen is fine.
 //
 // Text is measured line by line (a Range over each text node), not by element
 // boxes, so text that spills out of its box is caught. Each line is the line
 // box the text sits in: the font's extra space above and below the glyphs is
 // trimmed to the line height. Parts of the page marked `data-zone` (the band,
 // the content, the speech, a side panel, the two bars, the clock's cell) must
-// hold their own text and stay clear of each other's. Text inside a scrolling area (the popup list, a
-// side panel) counts only where it is visible; the band, the speech, the clock
-// and the bars must be visible in full.
+// hold their own text and stay clear of each other's. Text inside a scrolling
+// or clipping area (the popup list, a side panel) counts only where it is
+// visible; the band, the speech, the clock, the POI heading and the bars must
+// be visible in full. Buttons are checked as boxes too: no two overlap.
 
 /** Runs in the page: passed to page.evaluate, so it must not use anything from outside its own body. */
 export function findLayoutProblems(): string[] {
@@ -43,7 +45,8 @@ export function findLayoutProblems(): string[] {
     return clip;
   };
 
-  const ESSENTIAL = "[data-zone=band], [data-zone=requests], [data-zone=controls], [data-testid=speech], [data-testid=speaker], [data-testid=clock]";
+  const ESSENTIAL =
+    "[data-zone=band], [data-zone=requests], [data-zone=controls], [data-testid=speech], [data-testid=speaker], [data-testid=clock], [data-testid=popups-heading]";
   const zones = [...document.querySelectorAll("[data-zone]")].map((el) => ({ el, box: boxOf(el.getBoundingClientRect()) }));
 
   interface Line {
@@ -108,12 +111,39 @@ export function findLayoutProblems(): string[] {
   }
 
   // The essentials are on screen, and the clock is large enough to read.
-  for (const id of ["speech", "speaker", "clock"]) {
+  for (const id of ["speech", "speaker", "clock", "popups-heading"]) {
     const el = document.querySelector(`[data-testid=${id}]`);
     if (el !== null && !lines.some((line) => el.contains(line.owner))) problems.push(`${id} is not shown`);
   }
   const clock = document.querySelector("[data-testid=clock]")?.getBoundingClientRect();
   if (clock !== undefined && clock.height < 32) problems.push(`the clock is only ${Math.round(clock.height)} px tall`);
+
+  // Buttons, as boxes: each in the window and in its zone where it is visible, and no two overlapping.
+  const buttons: { el: Element; box: Box }[] = [];
+  for (const el of document.querySelectorAll("button")) {
+    const full = boxOf(el.getBoundingClientRect());
+    const shown = intersect(full, clipOf(el));
+    if (isEmpty(full) || isEmpty(shown)) continue;
+    const name = label(el.textContent ?? "", el);
+    if (el.closest(ESSENTIAL) !== null && !inside(full, clipOf(el))) problems.push(`the button ${name} is cut off at ${show(full)}`);
+    if (!inside(shown, view)) problems.push(`the button ${name} overflows the window at ${show(shown)}`);
+    const zone = el.closest("[data-zone]");
+    if (zone !== null && !inside(shown, boxOf(zone.getBoundingClientRect()))) problems.push(`the button ${name} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
+    for (const other of buttons) if (overlap(shown, other.box)) problems.push(`the button ${name} overlaps ${label(other.el.textContent ?? "", other.el)}`);
+    buttons.push({ el, box: shown });
+  }
+
+  // End speech and Close round: at least 24 px from every other button in the control bar. (The Request POI row is set apart by its own rule.)
+  const MIN_GAP = 24;
+  const distance = (a: Box, b: Box) => Math.hypot(Math.max(0, b.l - a.r, a.l - b.r), Math.max(0, b.t - a.b, a.t - b.b));
+  const ending = buttons.filter((b) => b.el.closest("[data-testid=ending]") !== null);
+  const frequent = buttons.filter((b) => b.el.closest("[data-zone=controls]") !== null && !ending.includes(b));
+  for (const a of ending) {
+    for (const b of frequent) {
+      const gap = distance(a.box, b.box);
+      if (gap < MIN_GAP) problems.push(`${label(a.el.textContent ?? "", a.el)} is only ${Math.round(gap)} px from ${label(b.el.textContent ?? "", b.el)}`);
+    }
+  }
 
   for (let i = 0; i < lines.length; i++) {
     for (let j = i + 1; j < lines.length; j++) {

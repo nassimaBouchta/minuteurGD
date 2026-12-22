@@ -145,7 +145,7 @@ function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) =
   const blocked = view.popups.find((popup) => !popup.answers.accept.ok)?.answers.accept;
   return (
     <section className="live-popups" data-testid="popups">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" data-testid="popups-heading">
         <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
         {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
       </div>
