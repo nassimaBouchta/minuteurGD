@@ -1,7 +1,7 @@
-// The POI column (SPEC.md "Admin live screen on the projector"): shown only
-// while there is at least one popup, so until then the clock has the full
-// width. It comes and goes with a short transition, and at once when the
-// browser asks for reduced motion.
+// The POIs in the panel slot (SPEC.md "Admin live screen on the projector"):
+// the slot takes room only while it holds something, so until the first
+// popup the speech has the full width. It comes and goes with a short
+// transition, and at once when the browser asks for reduced motion.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { ALI, control, createRound, expectBand, popup, requestButton, wait } from "./helpers.ts";
@@ -18,16 +18,16 @@ async function recordTransitions(page: Page): Promise<() => Promise<string[]>> {
 
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
 
-/** Beside the speech on a landscape screen, the clock's cell narrower; below it on a portrait one, the cell shorter. */
+/** Beside the speech on a landscape screen, the speech narrower; below it on a portrait one, the speech shorter. */
 const LAYOUTS = [
   { where: "beside the speech", viewport: { width: 1280, height: 800 }, property: "grid-template-columns", side: "width" },
   { where: "below the speech on a portrait tablet", viewport: { width: 768, height: 1024 }, property: "grid-template-rows", side: "height" },
 ] as const;
 
 for (const layout of LAYOUTS) {
-  test.describe(`the POI column, ${layout.where}`, () => {
+  test.describe(`the POIs, ${layout.where}`, () => {
     test.use({ viewport: layout.viewport });
-    const clockSize = async (page: Page) => (await page.locator("[data-zone=clock]").boundingBox())?.[layout.side] ?? 0;
+    const size = async (page: Page, zone: string) => (await page.locator(`[data-zone=${zone}]`).boundingBox())?.[layout.side] ?? 0;
 
     for (const reducedMotion of ["no-preference", "reduce"] as const) {
       const how = reducedMotion === "reduce" ? "at once with reduced motion" : "with a short transition";
@@ -38,7 +38,8 @@ for (const layout of LAYOUTS) {
         await wait(page, 61_000);
         await expectBand(page, "open");
         await expect(page.getByTestId("popups")).toHaveCount(0);
-        const full = await clockSize(page);
+        const full = await size(page, "main");
+        expect(await size(page, "slot")).toBe(0);
 
         const transitions = await recordTransitions(page);
         await requestButton(page, ALI).click();
@@ -46,7 +47,8 @@ for (const layout of LAYOUTS) {
         if (reducedMotion === "no-preference") await expect.poll(transitions).toContain(layout.property);
         await settled(page);
         if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
-        expect(await clockSize(page)).toBeLessThan(full);
+        expect(await size(page, "main")).toBeLessThan(full);
+        expect(await size(page, "slot")).toBeGreaterThan(0);
 
         const before = (await transitions()).length;
         await popup(page, "opp-1").getByRole("button", { name: "Decline", exact: true }).click();
@@ -54,7 +56,8 @@ for (const layout of LAYOUTS) {
         if (reducedMotion === "no-preference") await expect.poll(async () => (await transitions()).slice(before)).toContain(layout.property);
         await settled(page);
         if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
-        expect(await clockSize(page)).toBeCloseTo(full, 0);
+        expect(await size(page, "main")).toBeCloseTo(full, 0);
+        expect(await size(page, "slot")).toBe(0);
       });
     }
   });

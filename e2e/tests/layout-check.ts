@@ -1,22 +1,22 @@
 // The layout rules of SPEC.md "Ergonomics" as a check that runs in the page:
 // nothing overlaps, nothing overflows the window, nothing essential is cut
-// off, the clock is at least 32 px tall at 100% zoom (browser zoom makes every
-// CSS pixel larger, so 16 at 200%), and End speech and Close round keep
-// their distance from the other buttons. It returns the problems it finds, in
-// words; an empty list means the screen is fine.
+// off, the clock's digits are between 12% and 22% of the window's height, the
+// first popup is whole without any scrolling, and End speech and Close round
+// keep their distance from the other buttons. It returns the problems it
+// finds, in words; an empty list means the screen is fine.
 //
 // Text is measured line by line (a Range over each text node), not by element
 // boxes, so text that spills out of its box is caught. Each line is the line
 // box the text sits in: the font's extra space above and below the glyphs is
 // trimmed to the line height. Parts of the page marked `data-zone` (the band,
-// the content, the speech, a side panel, the two bars, the clock's cell) must
-// hold their own text and stay clear of each other's. Text inside a scrolling
-// or clipping area (the popup list, a side panel) counts only where it is
-// visible; the band, the speech, the clock, the POI heading and the bars must
-// be visible in full. Buttons are checked as boxes too: no two overlap.
+// the content, the speech, the panel slot, a panel, the two bars, the clock's
+// cell) must hold their own text and stay clear of each other's. Text inside
+// a scrolling or clipping area (the popup list, a panel) counts only where it
+// is visible; the band, the speech, the clock, the POI heading and the bars
+// must be visible in full. Buttons are checked as boxes too: no two overlap.
 
-/** Runs in the page: passed to page.evaluate, so it must not use anything from outside its own body. `zoom` is the browser zoom (2 for 200%). */
-export function findLayoutProblems(zoom = 1): string[] {
+/** Runs in the page: passed to page.evaluate, so it must not use anything from outside its own body. */
+export function findLayoutProblems(): string[] {
   type Box = { l: number; t: number; r: number; b: number };
   const TOLERANCE = 1;
   const boxOf = (r: DOMRect): Box => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
@@ -48,7 +48,9 @@ export function findLayoutProblems(zoom = 1): string[] {
 
   const ESSENTIAL =
     "[data-zone=band], [data-zone=requests], [data-zone=controls], [data-testid=speech], [data-testid=speaker], [data-testid=clock], [data-testid=popups-heading]";
-  const zones = [...document.querySelectorAll("[data-zone]")].map((el) => ({ el, box: boxOf(el.getBoundingClientRect()) }));
+  // A zone is where it can be seen: a panel scrolled partly out of the slot takes only the slot's room.
+  const zoneBox = (el: Element) => intersect(boxOf(el.getBoundingClientRect()), clipOf(el));
+  const zones = [...document.querySelectorAll("[data-zone]")].map((el) => ({ el, box: zoneBox(el) }));
 
   interface Line {
     text: string;
@@ -85,7 +87,7 @@ export function findLayoutProblems(zoom = 1): string[] {
       if (isEmpty(shown)) continue; // scrolled out of its area
       if (!inside(shown, view)) problems.push(`${label(text, el)} overflows the window at ${show(shown)}`);
       if (zone !== null) {
-        const own = boxOf(zone.getBoundingClientRect());
+        const own = zoneBox(zone);
         if (!inside(shown, own)) problems.push(`${label(text, el)} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
         for (const other of zones) {
           if (other.el === zone || other.el.contains(zone) || zone.contains(other.el)) continue;
@@ -122,14 +124,33 @@ export function findLayoutProblems(zoom = 1): string[] {
     if (r.width > 0 && r.height > 0) measure((field as HTMLInputElement).value || field.tagName, field, field, [boxOf(r)]);
   }
 
-  // The essentials are on screen, and the clock is large enough to read.
+  // The essentials are on screen.
   // (The speech's name and speaker may give way to the clock in a very short area: display: none.)
   for (const id of ["speech", "speaker", "clock", "popups-heading"]) {
     const el = document.querySelector(`[data-testid=${id}]`);
     if (el !== null && getComputedStyle(el).display !== "none" && !lines.some((line) => el.contains(line.owner))) problems.push(`${id} is not shown`);
   }
-  const clock = document.querySelector("[data-testid=clock]")?.getBoundingClientRect();
-  if (clock !== undefined && clock.height * zoom < 32) problems.push(`the clock is only ${Math.round(clock.height)} px tall`);
+
+  // The clock's digits, as tall as a flat digit of its font (Inter's "1"), are between 12% and 22% of the window's height,
+  // whatever the zoom: readable from the back of a 10 m room, and never filling the screen. Half a point either way for rounding.
+  const clock = document.querySelector("[data-testid=clock]");
+  if (clock !== null) {
+    const style = getComputedStyle(clock);
+    const context = document.createElement("canvas").getContext("2d");
+    if (context === null) throw new Error("no canvas");
+    context.font = `${style.fontWeight} 1000px ${style.fontFamily}`;
+    const digit = (Number.parseFloat(style.fontSize) * context.measureText("1").actualBoundingBoxAscent) / 1000;
+    const share = (100 * digit) / doc.clientHeight;
+    if (share < 11.5) problems.push(`the clock's digits are only ${share.toFixed(1)}% of the window's height`);
+    if (share > 22.5) problems.push(`the clock's digits are ${share.toFixed(1)}% of the window's height`);
+  }
+
+  // The first popup, its buttons included, is whole as the screen first shows it, before anyone scrolls.
+  const firstPopup = document.querySelector("[data-testid=popups] li");
+  if (firstPopup !== null) {
+    const full = boxOf(firstPopup.getBoundingClientRect());
+    if (!inside(full, clipOf(firstPopup)) || !inside(full, view)) problems.push(`the first popup is cut off at ${show(full)}`);
+  }
 
   // Buttons, as boxes: each in the window and in its zone where it is visible, and no two overlapping.
   const buttons: { el: Element; box: Box }[] = [];
@@ -141,7 +162,7 @@ export function findLayoutProblems(zoom = 1): string[] {
     if (isEssential(el) && !inside(full, clipOf(el))) problems.push(`the button ${name} is cut off at ${show(full)}`);
     if (!inside(shown, view)) problems.push(`the button ${name} overflows the window at ${show(shown)}`);
     const zone = el.closest("[data-zone]");
-    if (zone !== null && !inside(shown, boxOf(zone.getBoundingClientRect()))) problems.push(`the button ${name} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
+    if (zone !== null && !inside(shown, zoneBox(zone))) problems.push(`the button ${name} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
     for (const other of buttons) if (overlap(shown, other.box)) problems.push(`the button ${name} overlaps ${label(other.el.textContent ?? "", other.el)}`);
     buttons.push({ el, box: shown });
   }

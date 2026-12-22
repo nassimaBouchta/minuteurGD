@@ -1,8 +1,10 @@
 // The live screen at every size the app must support (SPEC.md "Ergonomics"),
 // in French and Arabic, with long names: nothing overlaps, nothing overflows
-// the window, nothing essential is cut off, and every button can be seen
-// whole and tapped. Each state is saved as a screenshot in
-// test-results/layout/<size>/ and attached to the HTML report.
+// the window, nothing essential is cut off, the clock's digits stay between
+// 12% and 22% of the window's height, the first popup is whole without
+// scrolling, and every button can be seen whole and tapped. Each state is
+// saved as a screenshot in test-results/layout/<size>/ and attached to the
+// HTML report.
 //
 // Browser zoom at 200% is reproduced as the page sees it: a viewport half as
 // wide and half as tall, at twice the pixel density.
@@ -14,6 +16,9 @@ import { fr } from "../../apps/web/src/i18n/fr.ts";
 import type { Messages } from "../../apps/web/src/i18n/en.ts";
 import { ALI, NAMES, control, createRound, expectBand, openAdmin, popup, requestButton, wait } from "./helpers.ts";
 import { findLayoutProblems, findUnreachableButtons } from "./layout-check.ts";
+
+// Each test checks and photographs up to eight states, which takes longer than most when the tests run side by side.
+test.describe.configure({ timeout: 60_000 });
 
 interface Size {
   name: string;
@@ -33,6 +38,7 @@ const SIZES: readonly Size[] = [
   { name: "projector-1920x1080", width: 1920, height: 1080 },
   { name: "laptop-1366x768-zoom-200", width: 683, height: 384, scale: 2 },
   { name: "projector-1920x1080-zoom-200", width: 960, height: 540, scale: 2 },
+  { name: "phone-640x360-landscape", width: 640, height: 360, touch: true },
 ];
 
 /** Long names, typed in the setup form's order: each team's name, then its three speakers. */
@@ -80,20 +86,14 @@ async function settle(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
 }
 
-/**
- * Checks the screen as it is now, and saves it as a screenshot. Problems that
- * match `known` are known limits, open questions to the owner: they are noted
- * in the report instead of failing the test.
- */
-async function check(page: Page, testInfo: TestInfo, size: Size, file: string, known: readonly RegExp[] = []): Promise<void> {
+/** Checks the screen as it is now, before anyone scrolls, and saves it as a screenshot. */
+async function check(page: Page, testInfo: TestInfo, size: Size, file: string): Promise<void> {
   await settle(page);
   const shot = path.join(testInfo.project.outputDir, "layout", size.name, `${file}.png`);
   await page.screenshot({ path: shot });
   await testInfo.attach(`${size.name} ${file}`, { path: shot, contentType: "image/png" });
-  const problems = [...(await page.evaluate(findLayoutProblems, size.scale ?? 1)), ...(await page.evaluate(findUnreachableButtons))];
-  const accepted = problems.filter((problem) => known.some((pattern) => pattern.test(problem)));
-  for (const problem of accepted) testInfo.annotations.push({ type: "known limit", description: `${size.name}, ${file}: ${problem}` });
-  expect.soft(problems.filter((problem) => !accepted.includes(problem)), `${size.name}, ${file}`).toEqual([]);
+  const problems = [...(await page.evaluate(findLayoutProblems)), ...(await page.evaluate(findUnreachableButtons))];
+  expect.soft(problems, `${size.name}, ${file}`).toEqual([]);
 }
 
 /** Creates a round in this language, with long names, in its mode. */
@@ -124,7 +124,7 @@ for (const size of SIZES) {
         const names = LONG_NAMES[language];
         const controls = page.getByTestId("controls");
         const requests = page.getByTestId("requests");
-        const shot = (state: string, known: readonly RegExp[] = []) => check(page, testInfo, size, `${language}-${state}`, known);
+        const shot = (state: string) => check(page, testInfo, size, `${language}-${state}`);
 
         await createLongRound(page, language);
         // In interactive mode each pool is labelled with its side first, then the team.
@@ -145,14 +145,10 @@ for (const size of SIZES) {
         await expectBand(page, "question");
         await shot("3-question");
 
-        // The event log open while the popups wait: the speech, the popups and the panel share the content.
-        // Known limit (an open question to the owner): on the smallest screens (a phone, a 1366×768 laptop at 200%
-        // zoom), with long names, the first popup in full and the panel leave the speech no room for its clock. The
-        // popup's buttons stay whole, and nothing may overlap all the same.
-        const crowded = size.width * size.height < 300_000 ? [/the clock is only/, /clock is not shown/] : [];
+        // The event log open while the popups wait: the speech and the panel slot share the content, the POIs above the log.
         await controls.getByRole("button", { name: t.controls.log, exact: true }).click();
         await expect(page.getByTestId("panel-log")).toBeVisible();
-        await shot("4-question-log", crowded);
+        await shot("4-question-log");
         await controls.getByRole("button", { name: t.controls.log, exact: true }).click();
 
         // No popups left: the clock has the full width.
@@ -162,13 +158,13 @@ for (const size of SIZES) {
         await expect(page.locator("[data-testid^=popup-]")).toHaveCount(0);
         await shot("5-no-popups");
 
-        // The settings panel, open during the speech: below the speech on a narrow portrait screen, beside it otherwise.
+        // The settings panel, open during the speech: below the speech on a portrait screen, beside it otherwise.
         await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
         await expect(page.getByTestId("panel-settings")).toBeVisible();
         await shot("6-settings");
         const panel = await page.getByTestId("panel-settings").boundingBox();
         const clockBox = await page.getByTestId("clock").boundingBox();
-        const below = size.width < 768 && size.height > size.width;
+        const below = size.height > size.width;
         expect(panel !== null && clockBox !== null && (below ? panel.y >= clockBox.y + clockBox.height : panel.y < clockBox.y + clockBox.height)).toBe(true);
         await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
 
