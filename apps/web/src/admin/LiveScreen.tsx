@@ -67,7 +67,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
       {/* Four rows (styles.css, "live"): the band, the content, the Request POI row, the control bar. */}
       <div className="live">
         <PhaseBand view={view} />
-        <div className="live-content" data-zone="content" data-panel={shown ?? undefined}>
+        <div className="live-content" data-zone="content" data-panel={shown ?? undefined} data-popups={popups ? "" : undefined}>
           <main className="live-main" data-zone="main">
             {/* The POIs sit beside the speech, or below it in a tall or narrow area, only while there are some. */}
             <div className="live-stage" data-popups={popups ? "" : undefined}>

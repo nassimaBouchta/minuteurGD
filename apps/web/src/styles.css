@@ -64,11 +64,18 @@
     overflow-y: auto;
     border-inline-start: 2px solid var(--color-ink);
   }
-  /* On a narrow portrait screen a panel opens below the speech, which keeps a third of the height, so the clock stays visible. */
+  /*
+   * On a narrow portrait screen a panel opens below the speech, which keeps a
+   * third of the height, or three fifths (at least 12rem) while it shares it
+   * with the POIs, so the clock stays readable.
+   */
   @media (width < 48rem) and (orientation: portrait) {
     .live-content[data-panel] {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
+    }
+    .live-content[data-panel][data-popups] {
+      grid-template-rows: minmax(min(12rem, 70%), 3fr) minmax(0, 2fr);
     }
     .live-panel {
       border-inline-start: 0;
@@ -103,18 +110,19 @@
     }
   }
   /*
-   * In a tall or narrow area, the POIs go below the speech. (Container
-   * queries here use the max- form: the build turns a "<" range into
-   * "not (...)", which Chrome ignores right after a container name.)
+   * In a tall or narrow area, the POIs go below the speech, which keeps at
+   * least 6.5rem (or 60%) for its clock. (Container queries here use the max-
+   * form: the build turns a "<" range into "not (...)", which Chrome ignores
+   * right after a container name.)
    */
   @container live-main (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
     .live-stage,
     .live-stage[data-popups] {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) minmax(0, 0fr);
+      grid-template-rows: minmax(min(6.5rem, 60%), 1fr) minmax(0, 0fr);
     }
     .live-stage[data-popups] {
-      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(min(6.5rem, 60%), 1fr) minmax(0, 1fr);
     }
   }
 
