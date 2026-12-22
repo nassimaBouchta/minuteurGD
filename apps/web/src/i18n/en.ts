@@ -127,7 +127,6 @@ export const en = {
 
   live: {
     next: "Next",
-    pool: "Pool",
     pois: "Points of information",
     requestPoi: "Request POI",
     accept: "Accept",

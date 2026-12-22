@@ -122,7 +122,6 @@ export const ar: Messages = {
 
   live: {
     next: "التالي",
-    pool: "الرصيد",
     pois: "المداخلات",
     requestPoi: "طلب مداخلة",
     accept: "قبول",

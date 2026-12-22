@@ -120,7 +120,6 @@ export const fr: Messages = {
 
   live: {
     next: "Ensuite",
-    pool: "Réserve",
     pois: "Points d'information",
     requestPoi: "Demander un point d'information",
     accept: "Accepter",

@@ -127,7 +127,7 @@ function SpeechPanel({ view }: { view: LiveView }) {
           {view.pools.map((pool) => (
             <div key={pool.side} className="flex flex-col items-center" data-testid={`pool-${pool.side}`}>
               <dt>
-                {t.live.pool} · <Name>{pool.teamName}</Name>
+                {t.side[pool.side]} · <Name>{pool.teamName}</Name>
               </dt>
               <dd>
                 <Countdown ms={pool.leftMs} className="text-[1.5em] font-bold" />
