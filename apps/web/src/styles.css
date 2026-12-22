@@ -234,20 +234,26 @@
     display: grid;
     place-items: center;
   }
-  /*
-   * As large as the cell allows, its height or its width for the widest time
-   * of the round, within the limits above. On a phone held upright that is
-   * narrower than the clock at its smallest, the width wins: the clock fills
-   * it and never overflows (a phone is not what the room reads from afar).
-   */
+  /* As large as the cell allows, its height or its width for the widest time of the round, within the limits above. */
   .live-clock {
-    font-size: clamp(
-      min(var(--clock-min), 100cqw / (var(--clock-em) * 1.04)),
-      min(100cqh, 100cqw / (var(--clock-em) * 1.04)),
-      var(--clock-max)
-    );
+    font-size: clamp(var(--clock-min), min(100cqh, 100cqw / (var(--clock-em) * 1.04)), var(--clock-max));
     font-weight: 700;
     line-height: 1;
+  }
+  /*
+   * After the rule it overrides. With the speech above the slot (a phone held
+   * upright) that is narrower than the clock at its smallest, the width wins:
+   * the clock fills it and never overflows (a phone is not what the room
+   * reads from afar). Beside the slot, the speech always has that width.
+   */
+  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+    .live-clock {
+      font-size: clamp(
+        min(var(--clock-min), 100cqw / (var(--clock-em) * 1.04)),
+        min(100cqh, 100cqw / (var(--clock-em) * 1.04)),
+        var(--clock-max)
+      );
+    }
   }
   .live-next {
     grid-area: next;

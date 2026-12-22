@@ -28,11 +28,11 @@ interface Size {
   scale?: number;
   /** A phone or tablet: touch screen, mobile viewport. */
   touch?: boolean;
-  /** Problems that are a known limit at this size (SPEC.md "Ergonomics", rule 11): noted in the report, not failing the test. */
+  /** Problems that are a known limit at this size, accepted by the owner (SPEC.md "Ergonomics", rule 11): noted in the report, not failing the test. */
   known?: readonly RegExp[];
 }
 
-/** At 200% zoom on a 1024×768 projector or a tablet, the bars, the clock at its smallest and a whole popup do not fit together. */
+/** At 200% zoom on a 1024×768 projector or a tablet, the bars, the clock at its smallest and a whole popup do not fit together: one scroll shows the popup whole. */
 const NO_ROOM_FOR_A_POPUP = [/^the first popup is cut off/];
 
 const SIZES: readonly Size[] = [

@@ -134,7 +134,8 @@ export function findLayoutProblems(): string[] {
 
   // The clock's digits, as tall as a flat digit of its font (Inter's "1"), are between 12% and 22% of the window's height,
   // whatever the zoom: readable from the back of a 10 m room, and never filling the screen. Half a point either way for rounding.
-  // Below 12% only on a phone held upright that is too narrow for it: then the widest time of the round fills the clock's width.
+  // Below 12% only on a phone held upright that is too narrow for it: a portrait window, the clock's cell about as wide as the
+  // window, and the widest time of the round filling that width.
   const clock = document.querySelector("[data-testid=clock]");
   const cell = document.querySelector("[data-zone=clock]");
   if (clock !== null && cell !== null) {
@@ -146,8 +147,8 @@ export function findLayoutProblems(): string[] {
     const digit = (size * context.measureText("1").actualBoundingBoxAscent) / 1000;
     const share = (100 * digit) / doc.clientHeight;
     const widest = Number.parseFloat(getComputedStyle(cell).getPropertyValue("--clock-em")) * 1.04;
-    const fillsWidth = size * widest >= cell.clientWidth - 1;
-    if (share < 11.5 && !fillsWidth) problems.push(`the clock's digits are only ${share.toFixed(1)}% of the window's height`);
+    const narrowPhone = doc.clientHeight > doc.clientWidth && cell.clientWidth >= 0.85 * doc.clientWidth && size * widest >= cell.clientWidth - 1;
+    if (share < 11.5 && !narrowPhone) problems.push(`the clock's digits are only ${share.toFixed(1)}% of the window's height`);
     if (share > 22.5) problems.push(`the clock's digits are ${share.toFixed(1)}% of the window's height`);
   }
 
