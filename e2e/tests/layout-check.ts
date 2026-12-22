@@ -1,6 +1,7 @@
 // The layout rules of SPEC.md "Ergonomics" as a check that runs in the page:
 // nothing overlaps, nothing overflows the window, nothing essential is cut
-// off, the clock is at least 32 px tall, and End speech and Close round keep
+// off, the clock is at least 32 px tall at 100% zoom (browser zoom makes every
+// CSS pixel larger, so 16 at 200%), and End speech and Close round keep
 // their distance from the other buttons. It returns the problems it finds, in
 // words; an empty list means the screen is fine.
 //
@@ -14,8 +15,8 @@
 // visible; the band, the speech, the clock, the POI heading and the bars must
 // be visible in full. Buttons are checked as boxes too: no two overlap.
 
-/** Runs in the page: passed to page.evaluate, so it must not use anything from outside its own body. */
-export function findLayoutProblems(): string[] {
+/** Runs in the page: passed to page.evaluate, so it must not use anything from outside its own body. `zoom` is the browser zoom (2 for 200%). */
+export function findLayoutProblems(zoom = 1): string[] {
   type Box = { l: number; t: number; r: number; b: number };
   const TOLERANCE = 1;
   const boxOf = (r: DOMRect): Box => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
@@ -63,9 +64,20 @@ export function findLayoutProblems(): string[] {
     return `"${text.trim().slice(0, 40)}"${name ? ` (${name})` : ""}`;
   };
 
+  /** Inside an essential part of the screen, and not in an area of it that scrolls (such as the Request POI buttons on a phone). */
+  const isEssential = (el: Element) => {
+    const root = el.closest(ESSENTIAL);
+    if (root === null) return false;
+    for (let a = el.parentElement; a !== null && root.contains(a); a = a.parentElement) {
+      const style = getComputedStyle(a);
+      if (/auto|scroll/.test(style.overflowX) || /auto|scroll/.test(style.overflowY)) return false;
+    }
+    return true;
+  };
+
   const measure = (text: string, owner: Node, el: Element, rects: Box[]) => {
     const clip = clipOf(el);
-    const essential = el.closest(ESSENTIAL) !== null;
+    const essential = isEssential(el);
     const zone = el.closest("[data-zone]");
     for (const full of rects) {
       const shown = intersect(full, clip);
@@ -111,12 +123,13 @@ export function findLayoutProblems(): string[] {
   }
 
   // The essentials are on screen, and the clock is large enough to read.
+  // (The speech's name and speaker may give way to the clock in a very short area: display: none.)
   for (const id of ["speech", "speaker", "clock", "popups-heading"]) {
     const el = document.querySelector(`[data-testid=${id}]`);
-    if (el !== null && !lines.some((line) => el.contains(line.owner))) problems.push(`${id} is not shown`);
+    if (el !== null && getComputedStyle(el).display !== "none" && !lines.some((line) => el.contains(line.owner))) problems.push(`${id} is not shown`);
   }
   const clock = document.querySelector("[data-testid=clock]")?.getBoundingClientRect();
-  if (clock !== undefined && clock.height < 32) problems.push(`the clock is only ${Math.round(clock.height)} px tall`);
+  if (clock !== undefined && clock.height * zoom < 32) problems.push(`the clock is only ${Math.round(clock.height)} px tall`);
 
   // Buttons, as boxes: each in the window and in its zone where it is visible, and no two overlapping.
   const buttons: { el: Element; box: Box }[] = [];
@@ -125,7 +138,7 @@ export function findLayoutProblems(): string[] {
     const shown = intersect(full, clipOf(el));
     if (isEmpty(full) || isEmpty(shown)) continue;
     const name = label(el.textContent ?? "", el);
-    if (el.closest(ESSENTIAL) !== null && !inside(full, clipOf(el))) problems.push(`the button ${name} is cut off at ${show(full)}`);
+    if (isEssential(el) && !inside(full, clipOf(el))) problems.push(`the button ${name} is cut off at ${show(full)}`);
     if (!inside(shown, view)) problems.push(`the button ${name} overflows the window at ${show(shown)}`);
     const zone = el.closest("[data-zone]");
     if (zone !== null && !inside(shown, boxOf(zone.getBoundingClientRect()))) problems.push(`the button ${name} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
@@ -152,6 +165,82 @@ export function findLayoutProblems(): string[] {
       if (a.owner === b.owner || a.owner.contains(b.owner) || b.owner.contains(a.owner)) continue;
       if (overlap(a.box, b.box)) problems.push(`${label(a.text, a.el)} overlaps ${label(b.text, b.el)} at ${show(intersect(a.box, b.box))}`);
     }
+  }
+  return [...new Set(problems)];
+}
+
+/**
+ * Runs in the page: every button is one a person can see whole and tap. Each
+ * is first brought into view the way a person would, by scrolling the lists
+ * and panels that scroll (never an area that only clips). It must then lie
+ * fully inside the window and inside every area that clips it, be the topmost
+ * element at its centre (so nothing covers it), and be at least 44 px tall.
+ * Every scroll position is put back afterwards. Returns the problems, in words.
+ */
+export function findUnreachableButtons(): string[] {
+  const TOLERANCE = 1;
+  const MIN_HEIGHT = 44;
+  const doc = document.documentElement;
+  const problems: string[] = [];
+  const moved = new Map<Element, { left: number; top: number }>();
+  const describe = (el: Element | null) => {
+    if (el === null) return "nothing";
+    const where = el.closest("[data-testid], [data-zone]");
+    return where?.getAttribute("data-testid") ?? where?.getAttribute("data-zone") ?? el.tagName.toLowerCase();
+  };
+  /** The part of an element that shows its content: inside its borders, without its scroll bars. */
+  const clientBox = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const l = r.left + el.clientLeft;
+    const t = r.top + el.clientTop;
+    return { l, t, r: l + el.clientWidth, b: t + el.clientHeight };
+  };
+
+  for (const button of document.querySelectorAll("button")) {
+    const style = getComputedStyle(button);
+    const first = button.getBoundingClientRect();
+    if (style.visibility !== "visible" || first.width === 0 || first.height === 0) continue;
+    const name = `the button "${(button.textContent ?? "").trim().slice(0, 30)}" (${describe(button)})`;
+
+    // Scroll it into view as a person would: each scrolling area around it, the innermost first.
+    for (let a = button.parentElement; a !== null && a !== doc; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      const scrollsY = /auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight;
+      const scrollsX = /auto|scroll/.test(s.overflowX) && a.scrollWidth > a.clientWidth;
+      if (!scrollsY && !scrollsX) continue;
+      if (!moved.has(a)) moved.set(a, { left: a.scrollLeft, top: a.scrollTop });
+      const area = clientBox(a);
+      let r = button.getBoundingClientRect();
+      if (scrollsY && r.bottom > area.b) a.scrollTop += r.bottom - area.b;
+      r = button.getBoundingClientRect();
+      if (scrollsY && r.top < area.t) a.scrollTop -= area.t - r.top;
+      r = button.getBoundingClientRect();
+      if (scrollsX && r.right > area.r) a.scrollLeft += r.right - area.r;
+      r = button.getBoundingClientRect();
+      if (scrollsX && r.left < area.l) a.scrollLeft -= area.l - r.left;
+    }
+
+    const r = button.getBoundingClientRect();
+    if (r.height < MIN_HEIGHT - 0.5) problems.push(`${name} is only ${Math.round(r.height)} px tall`);
+    if (r.left < -TOLERANCE || r.top < -TOLERANCE || r.right > doc.clientWidth + TOLERANCE || r.bottom > doc.clientHeight + TOLERANCE) {
+      problems.push(`${name} is not fully inside the window`);
+    }
+    for (let a = button.parentElement; a !== null && a !== doc; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+      const area = clientBox(a);
+      if (r.left < area.l - TOLERANCE || r.top < area.t - TOLERANCE || r.right > area.r + TOLERANCE || r.bottom > area.b + TOLERANCE) {
+        problems.push(`${name} is cut off by ${describe(a)}`);
+        break;
+      }
+    }
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (hit === null || !(hit === button || button.contains(hit))) problems.push(`${name} is covered by ${describe(hit)}`);
+  }
+
+  for (const [a, { left, top }] of moved) {
+    a.scrollLeft = left;
+    a.scrollTop = top;
   }
   return [...new Set(problems)];
 }

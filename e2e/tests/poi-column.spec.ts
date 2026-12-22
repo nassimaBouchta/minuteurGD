@@ -4,7 +4,7 @@
 // browser asks for reduced motion.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { ALI, clock, control, createRound, expectBand, popup, requestButton, wait } from "./helpers.ts";
+import { ALI, control, createRound, expectBand, popup, requestButton, wait } from "./helpers.ts";
 
 /** Records the CSS transitions that start from now on. */
 async function recordTransitions(page: Page): Promise<() => Promise<string[]>> {
@@ -18,7 +18,7 @@ async function recordTransitions(page: Page): Promise<() => Promise<string[]>> {
 
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
 
-/** Beside the speech on a landscape screen, the clock narrower; below it on a portrait one, the clock shorter. */
+/** Beside the speech on a landscape screen, the clock's cell narrower; below it on a portrait one, the cell shorter. */
 const LAYOUTS = [
   { where: "beside the speech", viewport: { width: 1280, height: 800 }, property: "grid-template-columns", side: "width" },
   { where: "below the speech on a portrait tablet", viewport: { width: 768, height: 1024 }, property: "grid-template-rows", side: "height" },
@@ -27,7 +27,7 @@ const LAYOUTS = [
 for (const layout of LAYOUTS) {
   test.describe(`the POI column, ${layout.where}`, () => {
     test.use({ viewport: layout.viewport });
-    const clockSize = async (page: Page) => (await clock(page).boundingBox())?.[layout.side] ?? 0;
+    const clockSize = async (page: Page) => (await page.locator("[data-zone=clock]").boundingBox())?.[layout.side] ?? 0;
 
     for (const reducedMotion of ["no-preference", "reduce"] as const) {
       const how = reducedMotion === "reduce" ? "at once with reduced motion" : "with a short transition";

@@ -1,7 +1,8 @@
 // The live screen at every size the app must support (SPEC.md "Ergonomics"),
 // in French and Arabic, with long names: nothing overlaps, nothing overflows
-// the window, nothing essential is cut off. Each state is saved as a
-// screenshot in test-results/layout/<size>/ and attached to the HTML report.
+// the window, nothing essential is cut off, and every button can be seen
+// whole and tapped. Each state is saved as a screenshot in
+// test-results/layout/<size>/ and attached to the HTML report.
 //
 // Browser zoom at 200% is reproduced as the page sees it: a viewport half as
 // wide and half as tall, at twice the pixel density.
@@ -12,7 +13,7 @@ import { ar } from "../../apps/web/src/i18n/ar.ts";
 import { fr } from "../../apps/web/src/i18n/fr.ts";
 import type { Messages } from "../../apps/web/src/i18n/en.ts";
 import { ALI, NAMES, control, createRound, expectBand, openAdmin, popup, requestButton, wait } from "./helpers.ts";
-import { findLayoutProblems } from "./layout-check.ts";
+import { findLayoutProblems, findUnreachableButtons } from "./layout-check.ts";
 
 interface Size {
   name: string;
@@ -65,13 +66,16 @@ const MODES = { fr: "individual", ar: "interactive" } as const;
 
 /**
  * Waits for the fonts and for every transition to finish, so the layout is
- * final, and scrolls every list back to its top: Playwright scrolls a button
- * into view before it clicks it.
+ * final, and scrolls every list and row back to its start: Playwright scrolls
+ * a button into view before it clicks it.
  */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    for (const el of document.querySelectorAll("*")) el.scrollTop = 0;
+    for (const el of document.querySelectorAll("*")) {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    }
   });
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
 }
@@ -86,10 +90,21 @@ async function check(page: Page, testInfo: TestInfo, size: Size, file: string, k
   const shot = path.join(testInfo.project.outputDir, "layout", size.name, `${file}.png`);
   await page.screenshot({ path: shot });
   await testInfo.attach(`${size.name} ${file}`, { path: shot, contentType: "image/png" });
-  const problems = await page.evaluate(findLayoutProblems);
+  const problems = [...(await page.evaluate(findLayoutProblems, size.scale ?? 1)), ...(await page.evaluate(findUnreachableButtons))];
   const accepted = problems.filter((problem) => known.some((pattern) => pattern.test(problem)));
   for (const problem of accepted) testInfo.annotations.push({ type: "known limit", description: `${size.name}, ${file}: ${problem}` });
   expect.soft(problems.filter((problem) => !accepted.includes(problem)), `${size.name}, ${file}`).toEqual([]);
+}
+
+/** Creates a round in this language, with long names, in its mode. */
+async function createLongRound(page: Page, language: keyof typeof LONG_NAMES): Promise<void> {
+  await openAdmin(page);
+  await page.locator("form select").first().selectOption(language);
+  const inputs = page.locator("form input[type=text]");
+  for (const [i, name] of LONG_NAMES[language].entries()) await inputs.nth(i).fill(name);
+  if (MODES[language] === "interactive") await page.locator("input[type=radio][value=interactive]").check();
+  await page.locator("form button[type=submit]").click();
+  await expectBand(page, "waiting");
 }
 
 for (const size of SIZES) {
@@ -102,20 +117,18 @@ for (const size of SIZES) {
     });
 
     for (const language of ["fr", "ar"] as const) {
-      test(`the live screen fits, in ${language === "fr" ? "French" : "Arabic"} with long names, ${MODES[language]} mode`, async ({ page }, testInfo) => {
+      const languageName = language === "fr" ? "French" : "Arabic";
+
+      test(`the live screen fits, in ${languageName} with long names, ${MODES[language]} mode`, async ({ page }, testInfo) => {
         const t = MESSAGES[language];
         const names = LONG_NAMES[language];
         const controls = page.getByTestId("controls");
         const requests = page.getByTestId("requests");
         const shot = (state: string, known: readonly RegExp[] = []) => check(page, testInfo, size, `${language}-${state}`, known);
 
-        await openAdmin(page);
-        await page.locator("form select").first().selectOption(language);
-        const inputs = page.locator("form input[type=text]");
-        for (const [i, name] of names.entries()) await inputs.nth(i).fill(name);
-        if (MODES[language] === "interactive") await page.locator("input[type=radio][value=interactive]").check();
-        await page.locator("form button[type=submit]").click();
-        await expectBand(page, "waiting");
+        await createLongRound(page, language);
+        // In interactive mode each pool is labelled with its side first, then the team.
+        if (MODES[language] === "interactive") await expect(page.getByTestId("pool-prop")).toContainText(`${t.side.prop} · ${names[0]}`);
         await shot("1-waiting");
 
         // Three popups in open time: two pending, one later (which starts safe time).
@@ -133,10 +146,10 @@ for (const size of SIZES) {
         await shot("3-question");
 
         // The event log open while the popups wait: the speech, the popups and the panel share the content.
-        // Known limit (an open question to the owner): on a 1366×768 laptop at 200% zoom, 384 px tall, long
-        // names make both bars wrap, and the speech beside the panel and above the popups has no room left for
-        // its clock. Nothing may overlap there all the same.
-        const crowded = size.height < 400 ? [/the clock is only/, /clock is not shown/, /\(popups-heading\) is cut off/] : [];
+        // Known limit (an open question to the owner): on the smallest screens (a phone, a 1366×768 laptop at 200%
+        // zoom), with long names, the first popup in full and the panel leave the speech no room for its clock. The
+        // popup's buttons stay whole, and nothing may overlap all the same.
+        const crowded = size.width * size.height < 300_000 ? [/the clock is only/, /clock is not shown/] : [];
         await controls.getByRole("button", { name: t.controls.log, exact: true }).click();
         await expect(page.getByTestId("panel-log")).toBeVisible();
         await shot("4-question-log", crowded);
@@ -169,6 +182,32 @@ for (const size of SIZES) {
         await controls.getByRole("button", { name: t.controls.pause, exact: true }).click();
         await expectBand(page, "paused");
         await shot("8-paused");
+      });
+
+      test(`every answer button is whole and can be tapped, with 1, 2 and 3 popups, in ${languageName}`, async ({ page }, testInfo) => {
+        const t = MESSAGES[language];
+        const names = LONG_NAMES[language];
+        const shot = (state: string) => check(page, testInfo, size, `${language}-popups-${state}`);
+
+        await createLongRound(page, language);
+        await page.getByTestId("controls").getByRole("button", { name: t.controls.start, exact: true }).click();
+        await wait(page, 61_000);
+        await expectBand(page, "open");
+        // One opponent at a time: pending popups with Accept, Later, Decline and Withdraw.
+        for (const [i, name] of names.slice(5, 8).entries()) {
+          await page.getByTestId("requests").getByRole("button", { name, exact: true }).click();
+          await expect(page.locator("[data-testid^=popup-]")).toHaveCount(i + 1);
+          // The heading counts them, since on a small screen the list may show only the first.
+          await expect(page.getByTestId("popups-heading")).toContainText(`${t.live.pois} (${i + 1})`);
+          await shot(`${i + 1}-open`);
+        }
+        // Safe time: the first popup answered Later, then the others declined, down to one popup.
+        await popup(page, "opp-1").getByRole("button", { name: t.live.later, exact: true }).click();
+        await expectBand(page, "safe");
+        await shot("3-safe");
+        for (const askerId of ["opp-2", "opp-3"]) await popup(page, askerId).getByRole("button", { name: t.live.decline, exact: true }).click();
+        await expect(page.locator("[data-testid^=popup-]")).toHaveCount(1);
+        await shot("1-safe");
       });
     }
   });
