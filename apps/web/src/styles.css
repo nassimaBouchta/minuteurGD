@@ -102,8 +102,12 @@
       transition: none;
     }
   }
-  /* In a tall or narrow area, the POIs go below the speech. */
-  @container live-main (aspect-ratio < 5 / 4) or (width < 36rem) {
+  /*
+   * In a tall or narrow area, the POIs go below the speech. (Container
+   * queries here use the max- form: the build turns a "<" range into
+   * "not (...)", which Chrome ignores right after a container name.)
+   */
+  @container live-main (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
     .live-stage,
     .live-stage[data-popups] {
       grid-template-columns: minmax(0, 1fr);
@@ -113,14 +117,9 @@
       grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
     }
   }
-  /* In a short area, the next speech gives way to the clock. */
-  @container live-main (height < 22rem) {
-    .live-next {
-      display: none;
-    }
-  }
 
   .live-speech {
+    container: live-speech / size;
     display: grid;
     min-width: 0;
     min-height: 0;
@@ -169,6 +168,13 @@
     column-gap: 2rem;
     font-size: clamp(1rem, 3cqmin, 1.5rem);
     line-height: 1.3;
+  }
+  /* After the rules it overrides. In a short speech area, the next speech and the pools give way to the clock (in interactive mode it is the speaking team's pool). */
+  @container live-speech (max-height: 20rem) {
+    .live-next,
+    .live-pools {
+      display: none;
+    }
   }
 
   .live-popups {
