@@ -17,31 +17,45 @@ async function recordTransitions(page: Page): Promise<() => Promise<string[]>> {
 }
 
 const settled = (page: Page) => expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
-const clockWidth = async (page: Page) => (await clock(page).boundingBox())?.width ?? 0;
 
-for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  const how = reducedMotion === "reduce" ? "at once with reduced motion" : "with a short transition";
-  test(`the POI column comes with the first popup and goes with the last, ${how}`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion });
-    await createRound(page);
-    await control(page, "Start speech").click();
-    await wait(page, 61_000);
-    await expectBand(page, "open");
-    await expect(page.getByTestId("popups")).toHaveCount(0);
-    const fullWidth = await clockWidth(page);
+/** Beside the speech on a landscape screen, the clock narrower; below it on a portrait one, the clock shorter. */
+const LAYOUTS = [
+  { where: "beside the speech", viewport: { width: 1280, height: 800 }, property: "grid-template-columns", side: "width" },
+  { where: "below the speech on a portrait tablet", viewport: { width: 768, height: 1024 }, property: "grid-template-rows", side: "height" },
+] as const;
 
-    const transitions = await recordTransitions(page);
-    await requestButton(page, ALI).click();
-    await expect(page.getByTestId("popups")).toBeVisible();
-    if (reducedMotion === "no-preference") await expect.poll(transitions).toContain("grid-template-columns");
-    await settled(page);
-    if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
-    expect(await clockWidth(page)).toBeLessThan(fullWidth);
+for (const layout of LAYOUTS) {
+  test.describe(`the POI column, ${layout.where}`, () => {
+    test.use({ viewport: layout.viewport });
+    const clockSize = async (page: Page) => (await clock(page).boundingBox())?.[layout.side] ?? 0;
 
-    await popup(page, "opp-1").getByRole("button", { name: "Decline", exact: true }).click();
-    await expect(page.getByTestId("popups")).toHaveCount(0);
-    await settled(page);
-    if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
-    expect(await clockWidth(page)).toBeCloseTo(fullWidth, 0);
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      const how = reducedMotion === "reduce" ? "at once with reduced motion" : "with a short transition";
+      test(`comes with the first popup and goes with the last, ${how}`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion });
+        await createRound(page);
+        await control(page, "Start speech").click();
+        await wait(page, 61_000);
+        await expectBand(page, "open");
+        await expect(page.getByTestId("popups")).toHaveCount(0);
+        const full = await clockSize(page);
+
+        const transitions = await recordTransitions(page);
+        await requestButton(page, ALI).click();
+        await expect(page.getByTestId("popups")).toBeVisible();
+        if (reducedMotion === "no-preference") await expect.poll(transitions).toContain(layout.property);
+        await settled(page);
+        if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
+        expect(await clockSize(page)).toBeLessThan(full);
+
+        const before = (await transitions()).length;
+        await popup(page, "opp-1").getByRole("button", { name: "Decline", exact: true }).click();
+        await expect(page.getByTestId("popups")).toHaveCount(0);
+        if (reducedMotion === "no-preference") await expect.poll(async () => (await transitions()).slice(before)).toContain(layout.property);
+        await settled(page);
+        if (reducedMotion === "reduce") expect(await transitions()).toEqual([]);
+        expect(await clockSize(page)).toBeCloseTo(full, 0);
+      });
+    }
   });
 }
