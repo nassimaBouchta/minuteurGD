@@ -64,6 +64,17 @@
     overflow-y: auto;
     border-inline-start: 2px solid var(--color-ink);
   }
+  /* On a narrow screen a panel opens below the speech, which keeps a third of the height, so the clock stays visible. */
+  @media (width < 48rem) {
+    .live-content[data-panel] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
+    }
+    .live-panel {
+      border-inline-start: 0;
+      border-block-start: 2px solid var(--color-ink);
+    }
+  }
 
   /* A size container: what is inside scales with the space it has. */
   .live-main {
