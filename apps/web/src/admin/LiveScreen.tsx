@@ -5,7 +5,7 @@
 // sends the command on the debater's behalf, through the same checks.
 import { canUpdateConfig } from "@debate-timer/core";
 import type { Command, Language, RejectionReason } from "@debate-timer/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Countdown } from "../components/Countdown.tsx";
 import { Name } from "../components/Name.tsx";
@@ -140,13 +140,56 @@ function SpeechPanel({ view }: { view: LiveView }) {
   );
 }
 
+/**
+ * Tells the content area how tall the POIs need to be, as two CSS variables:
+ * --popups-first, the heading and the first popup in full, and --popups-all,
+ * every popup. Below the speech, the POIs always show at least their first
+ * popup's buttons in full, and the clock takes what is left (styles.css).
+ * They are measured because CSS cannot size a track to "the first popup" and
+ * still let it change size with a transition.
+ */
+function usePopupHeights(askers: string) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const section = ref.current;
+    const content = section?.closest("[data-zone=content]");
+    if (!(section instanceof HTMLElement) || !(content instanceof HTMLElement)) return;
+    const [heading, list] = section.children;
+    if (heading === undefined || list === undefined) return;
+    // From the popups' own heights, never from the list's, which follows the space it is given.
+    const measure = () => {
+      const style = getComputedStyle(section);
+      const around = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"] as const;
+      const frame = around.reduce((sum, side) => sum + Number.parseFloat(style[side]), 0) + Number.parseFloat(style.rowGap);
+      const top = frame + heading.getBoundingClientRect().height;
+      const heights = [...list.children].map((item) => item.getBoundingClientRect().height);
+      const gaps = Number.parseFloat(getComputedStyle(list).rowGap) * Math.max(0, heights.length - 1);
+      content.style.setProperty("--popups-first", `${Math.ceil(top + (heights[0] ?? 0))}px`);
+      content.style.setProperty("--popups-all", `${Math.ceil(top + heights.reduce((sum, height) => sum + height, 0) + gaps)}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    for (const el of [section, heading, ...list.children]) observer.observe(el);
+    measure();
+    return () => {
+      observer.disconnect();
+      content.style.removeProperty("--popups-first");
+      content.style.removeProperty("--popups-all");
+    };
+  }, [askers]);
+  return ref;
+}
+
 function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) => void }) {
   const t = useT();
+  const ref = usePopupHeights(view.popups.map((popup) => popup.askerId).join(" "));
   const blocked = view.popups.find((popup) => !popup.answers.accept.ok)?.answers.accept;
   return (
-    <section className="live-popups" data-testid="popups">
+    <section ref={ref} className="live-popups" data-testid="popups">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" data-testid="popups-heading">
-        <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">{t.live.pois}</h2>
+        {/* With how many there are, since on a small screen the list may show only the first. */}
+        <h2 className="text-[clamp(1.125rem,3.5cqmin,1.75rem)] font-bold">
+          {t.live.pois} ({view.popups.length})
+        </h2>
         {blocked !== undefined && !blocked.ok && <Reason>{t.rejection[blocked.reason]}</Reason>}
       </div>
       <ol className="live-popup-list">

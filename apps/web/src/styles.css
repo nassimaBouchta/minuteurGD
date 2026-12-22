@@ -70,8 +70,9 @@
   }
   /*
    * On a narrow portrait screen a panel opens below the speech, which keeps a
-   * third of the height, or three fifths (at least 12rem) while it shares it
-   * with the POIs, so the clock stays readable.
+   * third of the height. While there are popups, the speech and the POIs keep
+   * three fifths, and at least the first popup in full plus 6.5rem for the
+   * speech, as long as the panel keeps 5rem for its heading.
    */
   @media (width < 48rem) and (orientation: portrait) {
     .live-content[data-panel] {
@@ -79,7 +80,7 @@
       grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
     }
     .live-content[data-panel][data-popups] {
-      grid-template-rows: minmax(min(12rem, 70%), 3fr) minmax(0, 2fr);
+      grid-template-rows: minmax(min(calc(var(--popups-first, 0px) + 6.5rem), calc(100% - 5rem)), 3fr) minmax(0, 2fr);
     }
     .live-panel {
       border-inline-start: 0;
@@ -114,33 +115,43 @@
     }
   }
   /*
-   * In a tall or narrow area, the POIs go below the speech, which keeps at
-   * least 6.5rem (or 60%) for its clock. (Container queries here use the max-
-   * form: the build turns a "<" range into "not (...)", which Chrome ignores
-   * right after a container name.)
+   * In a tall or narrow area, the POIs go below the speech. They always show
+   * their heading and first popup in full, so its buttons are never cut off,
+   * and grow up to every popup, or 55% if that is less; the speech and its
+   * clock take what is left, and the list scrolls. --popups-first and
+   * --popups-all are measured in LiveScreen.tsx. (Container queries here use
+   * the max- form: the build turns a "<" range into "not (...)", which Chrome
+   * ignores right after a container name.) In a short area too: a column
+   * beside the speech would be too short for a popup.
    */
-  @container live-main (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+  @container live-main (max-aspect-ratio: 5 / 4) or (max-width: 36rem) or (max-height: 18rem) {
     .live-stage,
     .live-stage[data-popups] {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(min(6.5rem, 60%), 1fr) minmax(0, 0fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0px, 0px);
     }
     .live-stage[data-popups] {
-      grid-template-rows: minmax(min(6.5rem, 60%), 1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(min(var(--popups-first, 50%), 100%), min(var(--popups-all, 50%), 55%));
     }
   }
 
+  /*
+   * Clipped, and its space above and below is a pair of tracks that shrink
+   * to nothing, so a speech squeezed by the POIs never runs into them.
+   */
   .live-speech {
+    --speech-pad: clamp(0.5rem, 2.5cqmin, 1.5rem);
     container: live-speech / size;
     display: grid;
     min-width: 0;
     min-height: 0;
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    overflow: hidden;
+    grid-template-rows: minmax(0, var(--speech-pad)) auto auto minmax(0, 1fr) auto auto minmax(0, var(--speech-pad));
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "label" "speaker" "clock" "next" "pools";
+    grid-template-areas: "." "label" "speaker" "clock" "next" "pools" ".";
     justify-items: center;
     text-align: center;
-    padding: clamp(0.5rem, 2.5cqmin, 1.5rem);
+    padding-inline: var(--speech-pad);
   }
   .live-label {
     grid-area: label;
@@ -186,6 +197,13 @@
   @container live-speech (max-height: 20rem) {
     .live-next,
     .live-pools {
+      display: none;
+    }
+  }
+  /* In a very short speech area (beside a panel and the POIs on a small screen), the speech's name and speaker give way too. */
+  @container live-speech (max-height: 6.5rem) {
+    .live-label,
+    .live-speaker {
       display: none;
     }
   }
