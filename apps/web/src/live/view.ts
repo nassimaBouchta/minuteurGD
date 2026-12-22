@@ -8,6 +8,7 @@ import {
   canStart,
   canUndo,
   currentSlot,
+  formatClock,
   listPopups,
   phase,
   poolRemainingMs,
@@ -40,6 +41,12 @@ export interface LiveView {
   phase: PhaseInfo;
   /** Time left; between speeches, the time the next speech will have. */
   clockMs: number;
+  /**
+   * The longest time the clock shows in this round, as m:ss: the longest
+   * speech, or the larger pool in interactive mode. The clock is sized for it,
+   * so it does not grow when it drops below 10:00.
+   */
+  clockWidest: string;
   /** The running speech, or the next one while waiting. Null once the round is finished. */
   slot: SpeechSlot | null;
   speakerName: string | null;
@@ -107,10 +114,19 @@ export function liveView(authority: Authority, now: number): LiveView {
       ? SIDES.map((side) => ({ side, teamName: config.teams[side].name, leftMs: poolRemainingMs(s, side, now) ?? 0 }))
       : null;
 
+  const clockMs = remainingMs(s, now);
+  const longestMs =
+    config === null
+      ? 0
+      : config.timeMode === "interactive"
+        ? Math.max(config.teamPoolMs?.prop ?? 0, config.teamPoolMs?.opp ?? 0)
+        : Math.max(...config.speeches.map((slot) => slot.durationMs ?? 0));
+
   return {
     band: bandOf(info),
     phase: info,
-    clockMs: remainingMs(s, now),
+    clockMs,
+    clockWidest: formatClock(Math.max(clockMs, longestMs)),
     slot,
     speakerName: slot === null ? null : name(slot.speakerId),
     running: speech !== null,

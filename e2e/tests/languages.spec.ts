@@ -26,6 +26,11 @@ test("an Arabic round is right-to-left, with Western digits and bundled fonts", 
   const clockBox = await clock(page).boundingBox();
   expect(popups !== null && clockBox !== null && popups.x + popups.width <= clockBox.x).toBe(true);
 
+  // The control bar mirrors too: End speech and Close round at the inline end, on the left, apart from the rest.
+  const log = await controls(page).getByRole("button", { name: "السجل", exact: true }).boundingBox();
+  const ending = await page.getByTestId("ending").boundingBox();
+  expect(log !== null && ending !== null && ending.x + ending.width + 40 <= log.x).toBe(true);
+
   // Western digits only, nowhere Arabic-Indic ones.
   const text = await page.locator("body").innerText();
   expect(text).toContain("4:00");

@@ -151,6 +151,15 @@ describe("liveView", () => {
     expect(new Round().view(T0).pools).toBeNull();
   });
 
+  it("sizes the clock for the longest time of the round: the longest speech, or the larger pool", () => {
+    expect(new Round().view(T0).clockWidest).toBe("8:00");
+    expect(new Round({ speechMs: 5 * 60_000, replyMs: 12 * 60_000 }).view(T0).clockWidest).toBe("12:00");
+    const interactive = new Round({ timeMode: "interactive", teamPoolMs: 9 * 60_000 });
+    interactive.send({ type: "START_SPEECH", slotId: "prop-1st" }, T0);
+    expect(interactive.view(T0 + 60_000)).toMatchObject({ clockMs: 8 * 60_000, clockWidest: "9:00" });
+    expect(new Round({ timeMode: "interactive" }).view(T0).clockWidest).toBe("28:00");
+  });
+
   it("once the round is finished: no speech, no Start, and Undo still possible", () => {
     const round = new Round();
     let t = T0;

@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* A short screen, such as a laptop at 200% zoom or a phone held sideways: the bars keep to one row each. */
+@custom-variant short (@media (height < 30rem));
+/* A phone held upright, narrow and not short; and any other screen. */
+@custom-variant phone (@media (width < 40rem) and (height >= 30rem));
+@custom-variant wide-or-short {
+  @media (width >= 40rem), (height < 30rem) {
+    @slot;
+  }
+}
+
 /*
  * SPEC.md "Visual design": the only colours the app may use. Tailwind's
  * default palette is removed, so a class like `bg-red-500` or `text-white`
@@ -27,5 +37,372 @@
 @layer base {
   html {
     @apply bg-bg font-sans text-ink;
+    /* A long name wraps instead of widening the page. */
+    overflow-wrap: break-word;
+  }
+  /* A name, even one long word, may break anywhere, so it never makes a box wider than its place. */
+  bdi {
+    overflow-wrap: anywhere;
+  }
+}
+
+/*
+ * The live screen (SPEC.md "Admin live screen on the projector" and
+ * "Ergonomics"): one grid of four rows, the band, the content, the Request POI
+ * row and the control bar. The bars take their own rows and the content
+ * shrinks to what is left. Every track that holds the content is
+ * minmax(0, ...), and every box in it has min-height: 0, so nothing inside,
+ * not even a size in container units, can make the grid grow.
+ */
+@layer components {
+  .live {
+    /*
+     * The clock's digits (Inter's bold figures, 0.728 em tall) stay between
+     * 12% and 22% of the window's height, read from 10 m (SPEC.md
+     * "Ergonomics", rule 11). The speech never gets smaller than the clock at
+     * its smallest, for the widest time of the round (--clock-em, in em, set
+     * in LiveScreen.tsx), with its margins and the 2px line before an open
+     * panel. A panel always shows its heading.
+     */
+    --clock-min: calc(12dvh / 0.728);
+    --clock-max: calc(22dvh / 0.728);
+    --speech-min-w: calc(var(--clock-min) * var(--clock-em) * 1.04 + 3rem + 2px);
+    --speech-min-h: calc(var(--clock-min) + 0.5rem + 2px);
+    --panel-head: 4.5rem;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* The content: a size container, so the layout follows the space the bars leave. */
+  .live-content {
+    min-height: 0;
+    container: live-content / size;
+  }
+  /*
+   * The speech, and beside it the panel slot (SPEC.md "Ergonomics"): the
+   * POIs while there are some, then the open panel (settings, the event log;
+   * later a live transcript). The slot takes its width only while it holds
+   * something, and comes and goes smoothly (at once with reduced motion). The
+   * speech keeps at least the room for the clock at its smallest; on a short
+   * screen the slot is wider, so a popup's buttons keep to one row.
+   */
+  .live-layout {
+    --slot-w: 0px;
+    display: grid;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(var(--speech-min-w), 1fr) minmax(0, var(--slot-w));
+    transition:
+      grid-template-columns 300ms ease-out,
+      grid-template-rows 300ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live-layout {
+      transition: none;
+    }
+  }
+  .live-layout[data-popups] {
+    --slot-w: clamp(15rem, 34%, 26rem);
+  }
+  .live-layout[data-panel] {
+    --slot-w: max(min(44rem, 50%), min(30rem, 100% - var(--speech-min-w)));
+  }
+  @container live-content (max-height: 22rem) {
+    .live-layout[data-popups]:not([data-panel]) {
+      --slot-w: min(30rem, 100% - var(--speech-min-w));
+    }
+  }
+  /*
+   * In a tall or narrow area, the slot goes below the speech. It always shows
+   * the POIs' heading and first popup in full, so its buttons are never cut
+   * off, and grows up to every popup, or 55% if that is less; with a panel it
+   * takes two thirds, the panel keeping at least its heading. The speech and
+   * its clock take what is left, never less than the clock at its smallest.
+   * --popups-first and --popups-all are measured in LiveScreen.tsx.
+   * (Container queries here use the max- form: the build turns a "<" range
+   * into "not (...)", which Chrome ignores right after a container name.)
+   */
+  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+    .live-layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(var(--speech-min-h), 1fr) minmax(0px, 0px);
+    }
+    .live-layout[data-popups] {
+      grid-template-rows:
+        minmax(var(--speech-min-h), 1fr)
+        minmax(min(var(--popups-first, 50%), 100% - var(--speech-min-h)), min(var(--popups-all, 50%), 55%));
+    }
+    .live-layout[data-panel] {
+      grid-template-rows: minmax(var(--speech-min-h), 1fr) minmax(min(var(--panel-head), 100% - var(--speech-min-h)), 2fr);
+    }
+    .live-layout[data-panel][data-popups] {
+      grid-template-rows:
+        minmax(var(--speech-min-h), 1fr)
+        minmax(min(var(--popups-first, 50%) + var(--panel-head), 100% - var(--speech-min-h)), 3fr);
+    }
+  }
+
+  /*
+   * The slot: one panel, or the POIs above the open panel. The POIs keep
+   * their first popup in full and grow up to every popup, or 60% if that is
+   * less; the panel takes the rest and at least its heading. If even that is
+   * too much, the slot scrolls, the first popup still whole at the top (and,
+   * on a window too small for it, whole once scrolled to).
+   */
+  .live-slot {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .live-slot[data-popups] {
+    grid-template-rows: minmax(var(--popups-first, 0px), 1fr);
+  }
+  .live-slot[data-panel][data-popups] {
+    grid-template-rows:
+      minmax(var(--popups-first, 50%), min(var(--popups-all, 50%), max(var(--popups-first, 50%), 60%)))
+      minmax(var(--panel-head), 1fr);
+  }
+  .live-panel {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .live-slot[data-popups] .live-panel {
+    border-block-start: 2px solid var(--color-ink);
+  }
+
+  /* A size container: what is inside scales with the space it has. */
+  .live-main {
+    min-width: 0;
+    min-height: 0;
+    container: live-main / size;
+  }
+  /* A line sets an open panel apart, drawn on the speech's side so the popups keep their width. */
+  .live-layout[data-panel] > .live-main {
+    border-inline-end: 2px solid var(--color-ink);
+  }
+  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+    .live-layout[data-panel] > .live-main {
+      border-inline-end: 0;
+      border-block-end: 2px solid var(--color-ink);
+    }
+  }
+
+  /*
+   * The speech: its name and speaker, the clock, the next speech and the
+   * pools, as one group in the middle of its area. The clock's track is
+   * between its smallest and largest size; the space left goes above and
+   * below the group. Clipped, so a squeezed speech never runs into the slot.
+   */
+  .live-speech {
+    container: live-speech / size;
+    display: grid;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr) auto auto minmax(var(--clock-min), var(--clock-max)) auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "." "label" "speaker" "clock" "next" "pools" ".";
+    justify-items: center;
+    text-align: center;
+    padding: 0.25rem clamp(0.5rem, 2.5cqmin, 1.5rem);
+  }
+  .live-label {
+    grid-area: label;
+    font-size: clamp(1.125rem, 4.5cqmin, 2.75rem);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .live-speaker {
+    grid-area: speaker;
+    font-size: clamp(1.125rem, 4.5cqmin, 2.75rem);
+    line-height: 1.2;
+  }
+  /* The clock's cell is a size container, so the clock fits it. */
+  .live-clock-cell {
+    grid-area: clock;
+    justify-self: stretch;
+    min-height: 0;
+    container: live-clock / size;
+    display: grid;
+    place-items: center;
+  }
+  /* As large as the cell allows, its height or its width for the widest time of the round, within the limits above. */
+  .live-clock {
+    font-size: clamp(var(--clock-min), min(100cqh, 100cqw / (var(--clock-em) * 1.04)), var(--clock-max));
+    font-weight: 700;
+    line-height: 1;
+  }
+  /*
+   * After the rule it overrides. With the speech above the slot (a phone held
+   * upright) that is narrower than the clock at its smallest, the width wins:
+   * the clock fills it and never overflows (a phone is not what the room
+   * reads from afar). Beside the slot, the speech always has that width.
+   */
+  @container live-content (max-aspect-ratio: 5 / 4) or (max-width: 36rem) {
+    .live-clock {
+      font-size: clamp(
+        min(var(--clock-min), 100cqw / (var(--clock-em) * 1.04)),
+        min(100cqh, 100cqw / (var(--clock-em) * 1.04)),
+        var(--clock-max)
+      );
+    }
+  }
+  .live-next {
+    grid-area: next;
+    font-size: clamp(1rem, 3cqmin, 1.75rem);
+    line-height: 1.3;
+  }
+  .live-pools {
+    grid-area: pools;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 2rem;
+    font-size: clamp(1rem, 3cqmin, 1.75rem);
+    line-height: 1.3;
+  }
+  /*
+   * After the rules they override. In a short speech area, the next speech
+   * and the pools give way to the clock (in interactive mode it is the
+   * speaking team's pool); in a very short one, the speech's name and speaker
+   * too. The clock itself never goes below its smallest size.
+   */
+  @container live-speech (max-height: calc(12dvh / 0.728 + 13rem)) {
+    .live-next,
+    .live-pools {
+      display: none;
+    }
+  }
+  @container live-speech (max-height: calc(12dvh / 0.728 + 4.5rem)) {
+    .live-label,
+    .live-speaker {
+      display: none;
+    }
+  }
+
+  .live-popups {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
+    gap: clamp(0.5rem, 2cqmin, 0.75rem);
+    overflow: hidden;
+    padding: clamp(0.5rem, 2.5cqmin, 1.5rem);
+  }
+  .live-popup-list {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(0.5rem, 2cqmin, 0.75rem);
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /*
+   * The Request POI row. On a wide screen: the label, the reason while the
+   * buttons are disabled, then the buttons, wrapping. On a narrow or short
+   * screen: one compact row, the label and the reason under it at the start,
+   * and the buttons scrolling sideways, each at most as wide as the row (a
+   * long name wraps inside). The buttons' padding, taken back by a negative
+   * margin, leaves room for the focus ring inside the scrolling area.
+   */
+  .live-requests {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    border-block-start: 2px solid var(--color-ink);
+    padding: 0.5rem 1rem;
+  }
+  .live-requests-caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+  }
+  .live-requests-label {
+    font-weight: 600;
+  }
+  .live-requests-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .live-requests-buttons > * {
+    max-width: 100%;
+  }
+  @media (width < 48rem), (height < 30rem) {
+    .live-requests {
+      display: grid;
+      grid-template-columns: fit-content(50%) minmax(0, 1fr);
+      gap: 0.25rem 0.5rem;
+      padding-inline: 0.5rem;
+    }
+    .live-requests-label {
+      font-size: 0.875rem;
+      line-height: 1.25;
+    }
+    .live-requests-buttons {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      margin: -0.375rem;
+      padding: 0.375rem;
+    }
+    .live-requests-buttons > * {
+      flex-shrink: 0;
+    }
+  }
+  @media (width < 48rem), (height < 30rem) {
+    .live-requests-caption {
+      flex-direction: column;
+      align-items: start;
+      gap: 0;
+    }
+  }
+
+  /* The phase band. Its minimum height fits the Paused label, the largest, so switching bands moves nothing, unless a band's text wraps on a narrow screen. */
+  .live-band {
+    --band-border: clamp(4px, 0.75vmin, 8px);
+    --band-pad: clamp(0.25rem, 1.2vmin, 0.75rem);
+    --band-label: clamp(1.5rem, 5.5vmin, 3.25rem);
+    --band-paused: clamp(2rem, 7.5vmin, 4.5rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: clamp(1rem, 3vmin, 2rem);
+    row-gap: 0.25rem;
+    border-width: var(--band-border);
+    border-style: solid;
+    padding-block: var(--band-pad);
+    padding-inline: clamp(0.75rem, 3vmin, 2rem);
+    min-height: calc(var(--band-paused) * 1.1 + 2 * var(--band-pad) + 2 * var(--band-border));
+  }
+  .live-band-label {
+    font-size: var(--band-label);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .live-band[data-band="paused"] .live-band-label {
+    font-size: var(--band-paused);
+  }
+  .live-band-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75em;
+    min-width: 0;
+    font-size: clamp(1.25rem, 4.5vmin, 2.75rem);
+    font-weight: 600;
+    line-height: 1.15;
   }
 }

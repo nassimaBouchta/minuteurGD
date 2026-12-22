@@ -12,9 +12,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   decline: "bg-decline text-on-ink border-decline",
 };
 
+/** Tighter on a phone, so the bars and the popups keep their buttons on fewer rows. */
 const SIZES = {
-  sm: "px-3 py-1.5 text-sm",
-  md: "px-4 py-2 text-base",
+  sm: "px-3 py-1.5 text-sm max-sm:px-2",
+  md: "px-4 py-2 text-base max-sm:px-3 max-sm:text-sm short:px-3 short:text-sm",
   lg: "px-6 py-3 text-xl",
 };
 
@@ -22,20 +23,23 @@ const FOCUS = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visi
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: keyof typeof SIZES };
 
-/** Disabled buttons are drawn at 40% opacity; write the reason beside them with <Reason>. */
+/** At least 44 px tall on every screen. Disabled buttons are drawn at 40% opacity; write the reason beside them with <Reason>. */
 export function Button({ variant = "secondary", size = "md", className = "", type = "button", ...rest }: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg border-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS} ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border-2 font-semibold min-h-11 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS} ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
       {...rest}
     />
   );
 }
 
-/** Why a control is disabled, written beside it (SPEC.md "Buttons"). */
+/**
+ * Why a control is disabled, written beside it (SPEC.md "Buttons"): in full
+ * ink, never faded with the control, and large enough to read from the room.
+ */
 export function Reason({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <span className={`text-sm text-ink ${className}`}>{children}</span>;
+  return <span className={`text-[clamp(1.125rem,2.2vmin,1.5rem)] leading-tight font-semibold text-ink ${className}`}>{children}</span>;
 }
 
 /** A field's error: ink text on the soft accent, never red. */

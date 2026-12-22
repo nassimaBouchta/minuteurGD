@@ -615,13 +615,114 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 ### Admin live screen on the projector
 
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
-- Most of the screen: current speech label, speaker name, very large time left, the phase as a full-width band, the question countdown when active, and the next speech.
-- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered.
-- While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
-- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention.
+- Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left, the largest element on the screen (its limits are in Ergonomics, Accessibility), and the next speech. In interactive mode, both teams’ pools, each labelled with its side, then its team (“Proposition · <team>”, “الحكومة · <team>”). During question time, the band shows who is asking and the question countdown; they are not repeated under the clock. On a short screen, the next speech and the team pools give way to the clock, and in a very short speech area (on a small screen, with popups or a panel) the speech label and the speaker name too.
+- The band, the content, the Request POI row and the control bar are the rows of one grid: the bars take their own space, and the content shrinks to what is left. Nothing overlaps, at any size (see Ergonomics).
+- Beside the speech is one panel slot, or below it when the content is narrow or not much wider than it is tall (a portrait screen). It holds the POI popups while there are some, then the open panel: the settings or the event log. A live transcript, if one comes later, is another panel in this slot, so it needs no new layout. The slot takes room only while it holds something; until then the speech has the full width. When it appears or goes, the speech changes size with a short transition (at once with reduced motion). Beside the speech it is a third of the width with popups only (15 to 26rem), and half the width with a panel (up to 44rem, and at least 30rem while the speech keeps room for its clock); in a short content area (22rem or less) it is 30rem with popups too, while the speech keeps room for its clock, so a popup’s buttons keep to one row. Below the speech it takes what the popups need, two thirds of the height with a panel, three quarters with both. The speech always keeps the room for the clock at its smallest.
+- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They come first in the slot. Their buttons are never cut off: the slot always shows the POIs’ heading and first popup in full, without scrolling, and grows up to every popup, or 55% of the height below the speech, or 60% of the slot above an open panel; the list scrolls for the rest. The heading gives the number of popups, for example “Points of information (3)”, so a list that scrolls is never mistaken for one popup.
+- While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. On a narrow or short screen, the label, with the reason under it, and the buttons share one compact row that scrolls sideways (a long name wraps inside its button). They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
+- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest, the actions that end something: end speech and close round. Each asks for confirmation, and only closing the round cannot be undone. A line and a wide gap set them apart, at least 24 px from every other control in the bar; on a phone held upright they take a row of their own, never a row that scrolls sideways (decided with the owner). On a short screen (a laptop at 200% zoom, a phone held sideways) the bar keeps one row and scrolls sideways, so the content keeps its height.
 - No dialogs over the clock: confirmations appear inline in the control bar.
-- The event log is hidden by default and opens as a side panel when the admin needs it.
+- The event log is hidden by default and opens in the panel slot when the admin needs it, like the settings: beside the speech, or below it on a portrait screen, where the speech keeps a third of the height and at least the room for its clock. While popups wait, the panel comes below them and keeps at least its heading; where even that does not fit (a phone, a short screen), one scroll of the slot reaches it, the first popup still whole at the top (accepted by the owner).
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
+
+## Ergonomics
+
+The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie web*). Each rule is summarised in one line, then applied to this app. The rules hold on every screen and at every size the app must support: phones in portrait (360×640 and 390×844) and held sideways (640×360), tablets (768×1024), small laptops (1366×768), projectors (1024×768 and 1920×1080), browser zoom at 200%, and Arabic right-to-left.
+
+### 1. Architecture
+
+*The interface is structured so people know where they are and find things where they expect them.*
+
+- Each moment of the round has one screen: setup, the lobby (once phones join, from milestone 5), then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
+- The live screen has four zones, top to bottom: the phase band, the content (the speech, and the panel slot while it holds something), the Request POI row, the control bar. They keep this order for the whole round. The Request POI row is there only while a speech with POIs runs, and the panel slot only while it holds popups or a panel; the speech takes the space they leave, and the clock grows or shrinks with it, within its limits (see Accessibility).
+- The POIs, the settings and the event log share one panel slot, beside the speech or below it on a portrait screen; a live transcript, if one comes, will be another panel in it. Nothing in the slot ever covers the clock.
+
+### 2. Visual organisation
+
+*The layout shows what matters most first, and groups what belongs together.*
+
+- The clock comes first: it is the largest element on the screen, as large as its area allows within its limits (see Accessibility). What it leaves goes to the other elements and to the space around them: the speech label, the speaker, the clock, the next speech and the pools stay one group in the middle of their area. When the panel slot needs room, the speech gives first the space around it, then the clock shrinks towards its smallest size, never below it; in a short speech area the next speech and the team pools give way (in interactive mode the clock is the speaking team’s pool), and in a very short one the speech label and speaker name too (decided with the owner). Then the band; the bars stay slim.
+- When space is short, this comes first: the band and the bars, whole; the clock at its smallest size; the first popup in full, without scrolling; the other popups, by scrolling the list; the open panel, at least its heading (or the slot scrolls to it); then the speech’s other lines.
+- The popups’ answer buttons are never cut off, at any supported size: the first popup always shows in full, the list scrolls for the others, and the speech shrinks to make room.
+- Nothing ever overlaps. The band and the bars take their own rows in the layout; the content shrinks to the space between them and its content fits it. Only the popup list, the panels and, when even a panel’s heading does not fit, the panel slot scroll, inside their own area; on the live screen the window itself never scrolls.
+- The panel slot appears only while it holds popups or a panel; until then the speech has the full width. When it appears or goes, the speech changes size with a short transition, not a jump.
+- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the actions that end something (End speech, Close round).
+
+### 3. Consistency
+
+*The same thing looks and behaves the same everywhere.*
+
+- A phase’s own countdown (safe time, question time) appears in one place: the phase band, with who is asking during question time. It is not repeated under the clock.
+- One style per kind of button (see Buttons), and one way to show why a control is disabled: its reason, written beside it, in the same style everywhere.
+- The same words for the same things on every screen, in each language (see Languages).
+
+### 4. Conventions
+
+*People bring habits from other software; the app follows them.*
+
+- Standard labels: Undo, Annuler and تراجع for undo; Pause and Resume.
+- Frequent actions come first in reading order, the ones that end something last, at the inline end. Arabic mirrors the whole layout through logical CSS properties and reading order, with no right-to-left rules of its own.
+- Times as m:ss, in Western digits (see Clock display).
+
+### 5. Information
+
+*People always know the state of the round and the result of what they did.*
+
+- The phase is always shown, in colour and in words (see Phase colours).
+- A disabled control says why. A rejected command shows its reason in the control bar for a few seconds. A failed save stays on screen until a save succeeds.
+
+### 6. Understanding
+
+*Every label and message is clear without explanation.*
+
+- Labels name the action and, where it helps, its object: End speech, Close round, Request POI with each debater’s name.
+- Names are shown exactly as typed. Phases are named, not only coloured.
+
+### 7. Assistance
+
+*The interface guides people toward the right action.*
+
+- The setup form says which fields follow others (the team pools follow the lengths on the setup screen), and a field error says what is expected; a time field’s error also gives the format, with an example (5:00).
+- A disabled control says why, so the admin knows what to wait for or what to change.
+
+### 8. Error handling
+
+*Errors are prevented first, then easy to recover from.*
+
+- End speech and Close round sit apart from the frequent actions, so they are hard to hit by mistake, and each asks for confirmation inline in the control bar.
+- Every round action can be undone, ending a speech included (see Undo by appending). Closing the round cannot: it deletes the round.
+- Form errors appear beside their field, in words, and nothing is sent until they are fixed.
+
+### 9. Speed
+
+*Frequent tasks take as few steps as possible.*
+
+- Frequent actions take one tap and ask for no confirmation; only End speech and Close round ask.
+- After the first visit, the app opens from the device, even without a network.
+
+### 10. Freedom
+
+*People stay in control and can change their mind.*
+
+- Undo for round actions, a way back from every confirmation, panels that close without saving, and settings that can change during the round within the rules (see Debate setup).
+
+### 11. Accessibility
+
+*Everyone can use the app, whatever their sight, device or language.*
+
+- Text contrast passes WCAG AA at least (see Contrast rules), and colour is never the only signal.
+- Readable from the back of the room: the clock, the band and the reasons beside disabled controls on the live screen are large, and in full `ink` (the Waiting band is at 60%, see Phase colours).
+- The room is at most 10 m deep, which needs digits about 6–7 cm tall on the projected image. The clock’s digits (the height of a flat digit, such as 1) are between 12% and 22% of the window’s height, at every size and zoom: 12% is still readable from 10 m on a typical projector, and 22% keeps the clock the most prominent element without filling the screen. One exception, decided with the owner: on a phone held upright that is too narrow for the clock at 12% (a long time such as 17:00 on a tall phone), the clock fills the width instead and never overflows; a phone is not what the room reads from 10 m.
+- At 200% browser zoom nothing overlaps or runs off the screen, and every button can be seen whole and tapped (in a list or a bar that scrolls, once scrolled to). The bars keep to one row each on a short screen, and the secondary lines give way to the clock (see Visual organisation). Text sizes have minimums in `rem`, so zoom makes text larger; the clock alone is sized by its area and the window’s height. One limit, accepted by the owner: at 200% zoom on a 1024×768 projector or a tablet (a window of 512×384 or 384×512 CSS pixels), the bars, the clock at its smallest and a whole popup do not fit together. There the first popup is not whole as the screen first shows it: one scroll of the panel slot shows it whole, and every other rule holds.
+- Buttons are at least 44 px tall on every screen, those in the confirmation bar included. Keyboard focus is always visible.
+- Arabic is fully right-to-left, and names in any script display correctly (see Languages).
+
+### 12. Satisfaction
+
+*Using the app is calm and pleasant.*
+
+- The live screen is stable: its zones keep their order, and what comes and goes does so with the round (the panel slot with the popups and panels, smoothly; the Request POI row with a speech that has POIs).
+- The bars stay quiet, so the room watches the speech.
 
 ## Visual design
 
@@ -657,7 +758,7 @@ The phase is shown as a full-width band on phones and on the admin’s projected
 | Paused | `bg` with a dashed `ink` border and a large “Paused” label | `ink` |
 | Round finished | `ink` | `on-ink` |
 
-Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal.
+Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal. The band also carries its phase’s own countdown: safe time left during safe time, and who is asking with the question time left during question time. Its text scales with the screen.
 
 Waiting has no border, so it never looks like open time: the room must never confuse “POIs allowed” with “nothing running”. `ink` at 60% opacity on white is about 4.7:1, which passes WCAG AA.
 
@@ -665,6 +766,7 @@ Waiting has no border, so it never looks like open time: the room must never con
 
 - Time left is rounded up to the whole second, so the clock shows 0:01 until the last second is over and 0:00 appears exactly when time runs out. Question time and safe time are shown the same way.
 - The clock and all numbers use Western digits 0–9 in every language, including Arabic.
+- The clock is as large as its area allows, in width and in height, within its limits (digits between 12% and 22% of the window’s height, or the full width on a narrow phone, see Ergonomics, Accessibility), and never overflows it.
 
 ### Buttons
 
@@ -674,7 +776,7 @@ Waiting has no border, so it never looks like open time: the room must never con
 - Later: `accent` background, `ink` text, labelled “Later”.
 - Decline: `decline` background, white text, labelled “Decline”.
 - Green and red are used only on Accept and Decline, so they always mean the speaker’s answer. Labels stay on the buttons, since red and green look alike to many colour-blind people.
-- Disabled: 40% opacity, with the reason written beside the button.
+- Disabled: 40% opacity, with the reason written beside the button in full `ink`, never faded with it, and large enough to read from the room on the live screen.
 - The labels above are the English texts. Every label is shown in the round’s language.
 
 ## Languages

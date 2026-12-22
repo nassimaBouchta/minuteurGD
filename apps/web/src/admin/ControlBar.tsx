@@ -1,6 +1,14 @@
 // The admin's controls: a slim, quiet bar along the bottom edge, so it does
 // not pull the room's attention (SPEC.md "Admin live screen on the projector").
 // Confirmations appear inline here, never as a dialog over the clock.
+//
+// Three groups in reading order: the frequent actions, the panels, then, at
+// the inline end and apart from the rest, the actions that end something (End
+// speech, Close round), each confirmed. On a phone held upright those take a
+// row of their own, below a line. On a short screen the bar keeps one row and
+// scrolls sideways, so the content keeps its height. Only logical properties
+// and the order of the elements place them, so an Arabic screen mirrors the
+// bar by itself.
 import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Reason } from "../components/ui.tsx";
@@ -34,12 +42,15 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
     if (!view.running) setConfirm((c) => (c === "end" ? null : c));
   }, [view.running]);
 
-  const bar = "flex min-h-14 flex-wrap items-center gap-3 border-t-2 border-ink bg-bg px-4 py-2";
+  // When the bar wraps on a wider screen, End speech and Close round stay a full 24 px below the row above (on a phone they have their own row).
+  const bar =
+    "flex min-h-14 flex-wrap items-center gap-x-10 gap-y-2 border-t-2 border-ink bg-bg px-4 py-2 sm:gap-y-6 max-md:gap-x-6 max-md:px-2 max-sm:gap-x-3 short:flex-nowrap short:overflow-x-auto";
+  const group = "flex flex-wrap items-center gap-2 md:gap-3 short:shrink-0 short:flex-nowrap";
 
   if (confirm !== null) {
     const ending = confirm === "end";
     return (
-      <footer className={bar} data-testid="controls">
+      <footer className={bar} data-testid="controls" data-zone="controls">
         <span className="font-semibold">{ending ? t.controls.confirmEnd : t.controls.confirmClose}</span>
         <Button
           size="sm"
@@ -60,52 +71,64 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
   }
 
   return (
-    <footer className={bar} data-testid="controls">
-      {view.start !== null && slotId !== undefined && (
-        <>
-          <Button size="sm" variant="primary" disabled={!view.start.ok} onClick={() => send({ type: "START_SPEECH", slotId })}>
-            {t.controls.start}
-          </Button>
-          {!view.start.ok && <Reason>{t.rejection[view.start.reason]}</Reason>}
-        </>
-      )}
-      {view.running && (
-        <>
-          <Button size="sm" onClick={() => setConfirm("end")}>
-            {t.controls.end}
-          </Button>
+    <footer className={bar} data-testid="controls" data-zone="controls">
+      <div className={group}>
+        {view.start !== null && slotId !== undefined && (
+          <>
+            <Button size="sm" variant="primary" disabled={!view.start.ok} onClick={() => send({ type: "START_SPEECH", slotId })}>
+              {t.controls.start}
+            </Button>
+            {!view.start.ok && <Reason>{t.rejection[view.start.reason]}</Reason>}
+          </>
+        )}
+        {view.running && (
           <Button size="sm" onClick={() => send({ type: paused ? "RESUME" : "PAUSE" })}>
             {paused ? t.controls.resume : t.controls.pause}
           </Button>
-        </>
-      )}
-      <Button size="sm" disabled={!view.undo.ok} onClick={() => send({ type: "UNDO" })}>
-        {t.controls.undo}
-      </Button>
-      {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
-      <Button
-        size="sm"
-        disabled={!settings.ok}
-        aria-pressed={panel === "settings"}
-        onClick={() => onPanel(panel === "settings" ? null : "settings")}
-      >
-        {t.controls.settings}
-      </Button>
-      {!settings.ok && <Reason>{t.rejection[settings.reason]}</Reason>}
-      <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
-        {t.controls.log}
-      </Button>
+        )}
+        <Button size="sm" disabled={!view.undo.ok} onClick={() => send({ type: "UNDO" })}>
+          {t.controls.undo}
+        </Button>
+        {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
+      </div>
 
-      <span className="flex-1" />
-      {message !== null && (
-        <span role="status" className="font-semibold">
-          {t.rejection[message]}
-        </span>
-      )}
-      {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
-      <Button size="sm" onClick={() => setConfirm("close")}>
-        {t.controls.closeRound}
-      </Button>
+      <div className={group}>
+        <Button
+          size="sm"
+          disabled={!settings.ok}
+          aria-pressed={panel === "settings"}
+          onClick={() => onPanel(panel === "settings" ? null : "settings")}
+        >
+          {t.controls.settings}
+        </Button>
+        {!settings.ok && <Reason>{t.rejection[settings.reason]}</Reason>}
+        <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
+          {t.controls.log}
+        </Button>
+      </div>
+
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 phone:basis-full short:shrink-0 short:flex-nowrap">
+        {message !== null && (
+          <span role="status" className="font-semibold">
+            {t.rejection[message]}
+          </span>
+        )}
+        {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
+        {/* Ending: apart from the frequent actions, after a line, and each confirmed. */}
+        <div
+          className={`${group} justify-end border-ink wide-or-short:border-s-2 wide-or-short:ps-4 md:ps-6 phone:basis-full phone:border-t-2 phone:pt-4`}
+          data-testid="ending"
+        >
+          {view.running && (
+            <Button size="sm" onClick={() => setConfirm("end")}>
+              {t.controls.end}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setConfirm("close")}>
+            {t.controls.closeRound}
+          </Button>
+        </div>
+      </div>
     </footer>
   );
 }
