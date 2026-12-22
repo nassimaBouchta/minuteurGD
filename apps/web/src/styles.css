@@ -228,9 +228,18 @@
     display: grid;
     place-items: center;
   }
-  /* As large as the cell allows, its height or its width for the widest time of the round, within the limits above. */
+  /*
+   * As large as the cell allows, its height or its width for the widest time
+   * of the round, within the limits above. On a phone held upright that is
+   * narrower than the clock at its smallest, the width wins: the clock fills
+   * it and never overflows (a phone is not what the room reads from afar).
+   */
   .live-clock {
-    font-size: clamp(var(--clock-min), min(100cqh, 100cqw / (var(--clock-em) * 1.04)), var(--clock-max));
+    font-size: clamp(
+      min(var(--clock-min), 100cqw / (var(--clock-em) * 1.04)),
+      min(100cqh, 100cqw / (var(--clock-em) * 1.04)),
+      var(--clock-max)
+    );
     font-weight: 700;
     line-height: 1;
   }
