@@ -4,10 +4,11 @@
 //
 // Three groups in reading order: the frequent actions, the panels, then, at
 // the inline end and apart from the rest, the actions that end something (End
-// speech, Close round), each confirmed. On a phone those take a row of their
-// own, below a line. On a short screen the bar keeps one row and scrolls
-// sideways, so the content keeps its height. Only logical properties and the order of the
-// elements place them, so an Arabic screen mirrors the bar by itself.
+// speech, Close round), each confirmed. On a phone held upright those take a
+// row of their own, below a line. On a short screen the bar keeps one row and
+// scrolls sideways, so the content keeps its height. Only logical properties
+// and the order of the elements place them, so an Arabic screen mirrors the
+// bar by itself.
 import type { Check, Command, RejectionReason } from "@debate-timer/core";
 import { useEffect, useState } from "react";
 import { Button, FieldError, Reason } from "../components/ui.tsx";
@@ -106,7 +107,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
         </Button>
       </div>
 
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 max-sm:basis-full short:shrink-0 short:flex-nowrap">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-6 gap-y-2 phone:basis-full short:shrink-0 short:flex-nowrap">
         {message !== null && (
           <span role="status" className="font-semibold">
             {t.rejection[message]}
@@ -115,7 +116,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
         {!saved && <FieldError>{t.live.storageFailed}</FieldError>}
         {/* Ending: apart from the frequent actions, after a line, and each confirmed. */}
         <div
-          className={`${group} justify-end border-ink sm:border-s-2 sm:ps-4 md:ps-6 max-sm:basis-full max-sm:border-t-2 max-sm:pt-4`}
+          className={`${group} justify-end border-ink wide-or-short:border-s-2 wide-or-short:ps-4 md:ps-6 phone:basis-full phone:border-t-2 phone:pt-4`}
           data-testid="ending"
         >
           {view.running && (

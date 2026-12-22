@@ -2,6 +2,13 @@
 
 /* A short screen, such as a laptop at 200% zoom or a phone held sideways: the bars keep to one row each. */
 @custom-variant short (@media (height < 30rem));
+/* A phone held upright, narrow and not short; and any other screen. */
+@custom-variant phone (@media (width < 40rem) and (height >= 30rem));
+@custom-variant wide-or-short {
+  @media (width >= 40rem), (height < 30rem) {
+    @slot;
+  }
+}
 
 /*
  * SPEC.md "Visual design": the only colours the app may use. Tailwind's
