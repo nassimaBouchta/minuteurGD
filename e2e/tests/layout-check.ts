@@ -1,7 +1,8 @@
 // The layout rules of SPEC.md "Ergonomics" as a check that runs in the page:
 // nothing overlaps, nothing overflows the window, nothing essential is cut
-// off, the clock's digits are between 12% and 22% of the window's height, the
-// first popup is whole without any scrolling, and End speech and Close round
+// off, the clock's digits are between 12% and 22% of the window's height (or
+// fill its width on a narrow phone), the first popup is whole without any
+// scrolling, and End speech and Close round
 // keep their distance from the other buttons. It returns the problems it
 // finds, in words; an empty list means the screen is fine.
 //
@@ -133,15 +134,20 @@ export function findLayoutProblems(): string[] {
 
   // The clock's digits, as tall as a flat digit of its font (Inter's "1"), are between 12% and 22% of the window's height,
   // whatever the zoom: readable from the back of a 10 m room, and never filling the screen. Half a point either way for rounding.
+  // Below 12% only on a phone held upright that is too narrow for it: then the widest time of the round fills the clock's width.
   const clock = document.querySelector("[data-testid=clock]");
-  if (clock !== null) {
+  const cell = document.querySelector("[data-zone=clock]");
+  if (clock !== null && cell !== null) {
     const style = getComputedStyle(clock);
     const context = document.createElement("canvas").getContext("2d");
     if (context === null) throw new Error("no canvas");
     context.font = `${style.fontWeight} 1000px ${style.fontFamily}`;
-    const digit = (Number.parseFloat(style.fontSize) * context.measureText("1").actualBoundingBoxAscent) / 1000;
+    const size = Number.parseFloat(style.fontSize);
+    const digit = (size * context.measureText("1").actualBoundingBoxAscent) / 1000;
     const share = (100 * digit) / doc.clientHeight;
-    if (share < 11.5) problems.push(`the clock's digits are only ${share.toFixed(1)}% of the window's height`);
+    const widest = Number.parseFloat(getComputedStyle(cell).getPropertyValue("--clock-em")) * 1.04;
+    const fillsWidth = size * widest >= cell.clientWidth - 1;
+    if (share < 11.5 && !fillsWidth) problems.push(`the clock's digits are only ${share.toFixed(1)}% of the window's height`);
     if (share > 22.5) problems.push(`the clock's digits are ${share.toFixed(1)}% of the window's height`);
   }
 

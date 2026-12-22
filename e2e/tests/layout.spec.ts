@@ -28,10 +28,16 @@ interface Size {
   scale?: number;
   /** A phone or tablet: touch screen, mobile viewport. */
   touch?: boolean;
+  /** Problems that are a known limit at this size (SPEC.md "Ergonomics", rule 11): noted in the report, not failing the test. */
+  known?: readonly RegExp[];
 }
+
+/** At 200% zoom on a 1024×768 projector or a tablet, the bars, the clock at its smallest and a whole popup do not fit together. */
+const NO_ROOM_FOR_A_POPUP = [/^the first popup is cut off/];
 
 const SIZES: readonly Size[] = [
   { name: "phone-360x640", width: 360, height: 640, touch: true },
+  { name: "phone-390x844", width: 390, height: 844, touch: true },
   { name: "tablet-768x1024", width: 768, height: 1024, touch: true },
   { name: "laptop-1366x768", width: 1366, height: 768 },
   { name: "projector-1024x768", width: 1024, height: 768 },
@@ -39,6 +45,8 @@ const SIZES: readonly Size[] = [
   { name: "laptop-1366x768-zoom-200", width: 683, height: 384, scale: 2 },
   { name: "projector-1920x1080-zoom-200", width: 960, height: 540, scale: 2 },
   { name: "phone-640x360-landscape", width: 640, height: 360, touch: true },
+  { name: "projector-1024x768-zoom-200", width: 512, height: 384, scale: 2, known: NO_ROOM_FOR_A_POPUP },
+  { name: "tablet-768x1024-zoom-200", width: 384, height: 512, scale: 2, touch: true, known: NO_ROOM_FOR_A_POPUP },
 ];
 
 /** Long names, typed in the setup form's order: each team's name, then its three speakers. */
@@ -71,6 +79,17 @@ const MESSAGES: Record<keyof typeof LONG_NAMES, Messages> = { fr, ar };
 const MODES = { fr: "individual", ar: "interactive" } as const;
 
 /**
+ * Waits for every transition to finish: a button that moves between press and
+ * release is not clicked. A transition may start a frame after a change (the
+ * popups' heights are measured then), and the page's clock, being fake, stops
+ * requestAnimationFrame, so this first lets a little real time pass.
+ */
+async function untilStill(page: Page): Promise<void> {
+  await page.waitForTimeout(50);
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+}
+
+/**
  * Waits for the fonts and for every transition to finish, so the layout is
  * final, and scrolls every list and row back to its start: Playwright scrolls
  * a button into view before it clicks it.
@@ -83,17 +102,23 @@ async function settle(page: Page): Promise<void> {
       el.scrollLeft = 0;
     }
   });
-  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  await untilStill(page);
 }
 
-/** Checks the screen as it is now, before anyone scrolls, and saves it as a screenshot. */
+/**
+ * Checks the screen as it is now, before anyone scrolls, and saves it as a
+ * screenshot. A problem that is a known limit at this size is noted in the
+ * report as an annotation instead of failing the test.
+ */
 async function check(page: Page, testInfo: TestInfo, size: Size, file: string): Promise<void> {
   await settle(page);
   const shot = path.join(testInfo.project.outputDir, "layout", size.name, `${file}.png`);
   await page.screenshot({ path: shot });
   await testInfo.attach(`${size.name} ${file}`, { path: shot, contentType: "image/png" });
   const problems = [...(await page.evaluate(findLayoutProblems)), ...(await page.evaluate(findUnreachableButtons))];
-  expect.soft(problems, `${size.name}, ${file}`).toEqual([]);
+  const known = problems.filter((problem) => size.known?.some((pattern) => pattern.test(problem)));
+  for (const problem of known) testInfo.annotations.push({ type: "known limit", description: `${size.name}, ${file}: ${problem}` });
+  expect.soft(problems.filter((problem) => !known.includes(problem)), `${size.name}, ${file}`).toEqual([]);
 }
 
 /** Creates a round in this language, with long names, in its mode. */
@@ -154,17 +179,21 @@ for (const size of SIZES) {
         // No popups left: the clock has the full width.
         await wait(page, 15_000);
         await expectBand(page, "safe");
-        for (const askerId of ["opp-2", "opp-3"]) await popup(page, askerId).getByRole("button", { name: t.live.decline, exact: true }).click();
+        for (const askerId of ["opp-2", "opp-3"]) {
+          await popup(page, askerId).getByRole("button", { name: t.live.decline, exact: true }).click();
+          await expect(popup(page, askerId)).toHaveCount(0);
+          await untilStill(page);
+        }
         await expect(page.locator("[data-testid^=popup-]")).toHaveCount(0);
         await shot("5-no-popups");
 
-        // The settings panel, open during the speech: below the speech on a portrait screen, beside it otherwise.
+        // The settings panel, open during the speech: below the speech on a portrait screen or one narrower than 36rem, beside it otherwise.
         await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
         await expect(page.getByTestId("panel-settings")).toBeVisible();
         await shot("6-settings");
         const panel = await page.getByTestId("panel-settings").boundingBox();
         const clockBox = await page.getByTestId("clock").boundingBox();
-        const below = size.height > size.width;
+        const below = size.height > size.width || size.width <= 576;
         expect(panel !== null && clockBox !== null && (below ? panel.y >= clockBox.y + clockBox.height : panel.y < clockBox.y + clockBox.height)).toBe(true);
         await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
 
@@ -197,11 +226,24 @@ for (const size of SIZES) {
           await expect(page.getByTestId("popups-heading")).toContainText(`${t.live.pois} (${i + 1})`);
           await shot(`${i + 1}-open`);
         }
+        // A panel opened while the first popup, a pending one (the tallest kind), waits: it stays whole above the panel.
+        for (const [panel, name] of [["log", t.controls.log], ["settings", t.controls.settings]] as const) {
+          const toggle = page.getByTestId("controls").getByRole("button", { name, exact: true });
+          await toggle.click();
+          await expect(page.getByTestId(`panel-${panel}`)).toBeVisible();
+          await shot(`3-open-${panel}`);
+          await toggle.click();
+          await expect(page.getByTestId(`panel-${panel}`)).toHaveCount(0);
+        }
         // Safe time: the first popup answered Later, then the others declined, down to one popup.
         await popup(page, "opp-1").getByRole("button", { name: t.live.later, exact: true }).click();
         await expectBand(page, "safe");
         await shot("3-safe");
-        for (const askerId of ["opp-2", "opp-3"]) await popup(page, askerId).getByRole("button", { name: t.live.decline, exact: true }).click();
+        for (const askerId of ["opp-2", "opp-3"]) {
+          await popup(page, askerId).getByRole("button", { name: t.live.decline, exact: true }).click();
+          await expect(popup(page, askerId)).toHaveCount(0);
+          await untilStill(page);
+        }
         await expect(page.locator("[data-testid^=popup-]")).toHaveCount(1);
         await shot("1-safe");
       });
