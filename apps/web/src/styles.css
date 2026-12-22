@@ -208,7 +208,7 @@
     overflow-y: auto;
   }
 
-  /* The phase band. Its height fits the Paused label, the largest, so switching bands does not move the layout. */
+  /* The phase band. Its minimum height fits the Paused label, the largest, so switching bands moves nothing, unless a band's text wraps on a narrow screen. */
   .live-band {
     --band-border: clamp(4px, 0.75vmin, 8px);
     --band-pad: clamp(0.25rem, 1.2vmin, 0.75rem);

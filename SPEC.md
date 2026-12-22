@@ -617,11 +617,11 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
 - Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left as large as the screen allows, and the next speech. During question time, the band shows who is asking and the question countdown; they are not repeated under the clock. On a short screen, the next speech and the team pools give way to the clock.
 - The band, the content, the Request POI row and the control bar are the rows of one grid: the bars take their own space, and the content shrinks to what is left. Nothing overlaps, at any size (see Ergonomics).
-- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They are in a column beside the speech, or below it on a portrait screen, shown only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition.
+- POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They are in a column beside the speech, or below it when the speech’s area is narrow or not much wider than it is tall (a portrait screen, or beside an open panel), where the speech keeps enough height for its clock. They are shown only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition.
 - While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
-- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest by a wide gap, the irreversible ones: end speech and close round.
+- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest, the actions that end something: end speech and close round. Each asks for confirmation, and only closing the round cannot be undone. A line and a wide gap set them apart, at least 24 px from every other control in the bar; on a phone they take a row of their own.
 - No dialogs over the clock: confirmations appear inline in the control bar.
-- The event log is hidden by default and opens as a side panel when the admin needs it, like the settings. On a narrow portrait screen a panel opens below the speech instead, so the clock stays visible.
+- The event log is hidden by default and opens as a side panel when the admin needs it, like the settings. On a narrow portrait screen a panel opens below the speech instead, which keeps a third of the height, or more while popups are shown, so the clock stays visible.
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
 
 ## Ergonomics
@@ -632,8 +632,8 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 
 *The interface is structured so people know where they are and find things where they expect them.*
 
-- Each moment of the round has one screen: setup, then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
-- The live screen has four zones, top to bottom: the phase band, the content (the speech, and the POIs while there are some), the Request POI row, the control bar. Each zone keeps its place for the whole round.
+- Each moment of the round has one screen: setup, the lobby (once phones join, from milestone 5), then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
+- The live screen has four zones, top to bottom: the phase band, the content (the speech, and the POIs while there are some), the Request POI row, the control bar. They keep this order for the whole round. The Request POI row is there only while a speech with POIs runs, and the POI column only while there are popups; the content takes the space they leave, and the clock grows or shrinks with it.
 - The settings and the event log open beside the speech, or below it on a narrow portrait screen. They never cover the clock.
 
 ### 2. Visual organisation
@@ -643,13 +643,13 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 - The clock comes first: it takes all the space the other elements leave, as large as fits without overflowing. On a short screen, the next speech and the team pools give way to it (in interactive mode the clock is the speaking team’s pool). Then the band; the bars stay slim.
 - Nothing ever overlaps. The band and the bars take their own rows in the layout; the content shrinks to the space between them and its content fits it. Only the popup list and the side panels scroll, inside their own area; on the live screen the window itself never scrolls.
 - The POI column appears only while there is at least one popup; until then the speech has the full width. When the column appears or goes, the clock changes size with a short transition, not a jump.
-- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the irreversible ones (End speech, Close round).
+- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the actions that end something (End speech, Close round).
 
 ### 3. Consistency
 
 *The same thing looks and behaves the same everywhere.*
 
-- Each piece of information appears in one place. A phase’s own countdown (safe time, question time) is in the phase band, with who is asking during question time, and nowhere else.
+- A phase’s own countdown (safe time, question time) appears in one place: the phase band, with who is asking during question time. It is not repeated under the clock.
 - One style per kind of button (see Buttons), and one way to show why a control is disabled: its reason, written beside it, in the same style everywhere.
 - The same words for the same things on every screen, in each language (see Languages).
 
@@ -658,7 +658,7 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 *People bring habits from other software; the app follows them.*
 
 - Standard labels: Undo, Annuler and تراجع for undo; Pause and Resume.
-- Frequent actions come first in reading order, irreversible ones last, at the inline end. Arabic mirrors the whole layout through logical CSS properties and reading order, with no right-to-left rules of its own.
+- Frequent actions come first in reading order, the ones that end something last, at the inline end. Arabic mirrors the whole layout through logical CSS properties and reading order, with no right-to-left rules of its own.
 - Times as m:ss, in Western digits (see Clock display).
 
 ### 5. Information
@@ -679,15 +679,15 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 
 *The interface guides people toward the right action.*
 
-- The setup form says which fields follow others (the team pools follow the lengths on the setup screen), and a field error says what is expected, with an example.
+- The setup form says which fields follow others (the team pools follow the lengths on the setup screen), and a field error says what is expected; a time field’s error also gives the format, with an example (5:00).
 - A disabled control says why, so the admin knows what to wait for or what to change.
 
 ### 8. Error handling
 
 *Errors are prevented first, then easy to recover from.*
 
-- The irreversible actions sit apart from the frequent ones, so they are hard to hit by mistake, and each asks for confirmation inline in the control bar.
-- Every other round action can be undone (see Undo by appending).
+- End speech and Close round sit apart from the frequent actions, so they are hard to hit by mistake, and each asks for confirmation inline in the control bar.
+- Every round action can be undone, ending a speech included (see Undo by appending). Closing the round cannot: it deletes the round.
 - Form errors appear beside their field, in words, and nothing is sent until they are fixed.
 
 ### 9. Speed
@@ -708,8 +708,8 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 *Everyone can use the app, whatever their sight, device or language.*
 
 - Text contrast passes WCAG AA at least (see Contrast rules), and colour is never the only signal.
-- Readable from the back of the room: the clock, the band and the reasons beside disabled controls on the live screen are large and in full `ink`.
-- At 200% browser zoom nothing is lost, cut off or overlapping. Text sizes have minimums in `rem`, so zoom always makes text larger.
+- Readable from the back of the room: the clock, the band and the reasons beside disabled controls on the live screen are large, and in full `ink` (the Waiting band is at 60%, see Phase colours).
+- At 200% browser zoom nothing overlaps or runs off the screen. On a short screen the next speech and the team pools give way to the clock (see Visual organisation). Text sizes have minimums in `rem`, so zoom makes text larger; the clock alone is sized by its area. One limit: on the smallest of these screens (a 1366×768 laptop at 200%), with long names, a panel opened while popups wait leaves no room for the clock or the popups; closing the panel brings them back.
 - On touch screens, buttons are at least 44 px tall. Keyboard focus is always visible.
 - Arabic is fully right-to-left, and names in any script display correctly (see Languages).
 
@@ -717,7 +717,7 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 
 *Using the app is calm and pleasant.*
 
-- The live screen is stable: its zones keep their places, and only the POI column comes and goes, smoothly.
+- The live screen is stable: its zones keep their order, and what comes and goes does so with the round (the POI column with the popups, smoothly; the Request POI row with a speech that has POIs).
 - The bars stay quiet, so the room watches the speech.
 
 ## Visual design
