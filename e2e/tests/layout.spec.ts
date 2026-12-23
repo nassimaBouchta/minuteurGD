@@ -165,9 +165,11 @@ for (const size of SIZES) {
         await expectBand(page, "safe");
         await shot("2-popups");
 
-        // Question time, with two popups still waiting.
+        // Question time, with two popups still waiting. While the speech runs, both End speech and Close round are in the bar,
+        // and the check requires them whole without any scrolling.
         await popup(page, "opp-1").getByRole("button", { name: t.live.accept, exact: true }).click();
         await expectBand(page, "question");
+        await expect(page.getByTestId("ending").getByRole("button")).toHaveText([t.controls.end, t.controls.closeRound]);
         await shot("3-question");
 
         // The event log open while the popups wait: the speech and the panel slot share the content, the POIs above the log.
@@ -197,10 +199,17 @@ for (const size of SIZES) {
         expect(panel !== null && clockBox !== null && (below ? panel.y >= clockBox.y + clockBox.height : panel.y < clockBox.y + clockBox.height)).toBe(true);
         await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
 
-        // End speech asks for confirmation in the control bar.
+        // End speech asks for confirmation in the control bar, whose buttons are whole without any scrolling too.
         await controls.getByRole("button", { name: t.controls.end, exact: true }).click();
         await expect(controls).toContainText(t.controls.confirmEnd);
+        await expect(page.getByTestId("confirm").getByRole("button")).toHaveCount(2);
         await shot("7-confirm-end");
+        await controls.getByRole("button", { name: t.controls.cancel, exact: true }).click();
+
+        // Close round asks too, with the longest question: on a short screen it wraps, and the buttons stay in view.
+        await controls.getByRole("button", { name: t.controls.closeRound, exact: true }).click();
+        await expect(controls).toContainText(t.controls.confirmClose);
+        await shot("7-confirm-close");
         await controls.getByRole("button", { name: t.controls.cancel, exact: true }).click();
 
         // Paused: the largest band.
