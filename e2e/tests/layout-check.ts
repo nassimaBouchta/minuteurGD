@@ -2,9 +2,10 @@
 // nothing overlaps, nothing overflows the window, nothing essential is cut
 // off, the clock's digits are between 12% and 22% of the window's height (or
 // fill its width on a narrow phone), the first popup is whole without any
-// scrolling, and End speech and Close round
-// keep their distance from the other buttons. It returns the problems it
-// finds, in words; an empty list means the screen is fine.
+// scrolling, and End speech and Close round (and a confirmation's buttons)
+// are whole without any scrolling and keep their distance from the other
+// buttons. It returns the problems it finds, in words; an empty list means
+// the screen is fine.
 //
 // Text is measured line by line (a Range over each text node), not by element
 // boxes, so text that spills out of its box is caught. Each line is the line
@@ -172,6 +173,20 @@ export function findLayoutProblems(): string[] {
     if (zone !== null && !inside(shown, zoneBox(zone))) problems.push(`the button ${name} spills out of ${zone.getAttribute("data-zone")} at ${show(shown)}`);
     for (const other of buttons) if (overlap(shown, other.box)) problems.push(`the button ${name} overlaps ${label(other.el.textContent ?? "", other.el)}`);
     buttons.push({ el, box: shown });
+  }
+
+  // End speech and Close round, and a confirmation's buttons, never need a scroll: whole in the window and in every area that
+  // clips them as the screen first shows it, and never inside an area that scrolls.
+  for (const el of document.querySelectorAll("[data-testid=ending] button, [data-testid=confirm] button")) {
+    const full = boxOf(el.getBoundingClientRect());
+    const name = label(el.textContent ?? "", el);
+    if (isEmpty(full) || !inside(full, clipOf(el)) || !inside(full, view)) problems.push(`the button ${name} is not whole without scrolling`);
+    for (let a = el.parentElement; a !== null && a !== doc; a = a.parentElement) {
+      const style = getComputedStyle(a);
+      const scrollsX = /auto|scroll/.test(style.overflowX) && a.scrollWidth > a.clientWidth + TOLERANCE;
+      const scrollsY = /auto|scroll/.test(style.overflowY) && a.scrollHeight > a.clientHeight + TOLERANCE;
+      if (scrollsX || scrollsY) problems.push(`the button ${name} is inside an area that scrolls`);
+    }
   }
 
   // End speech and Close round: at least 24 px from every other button in the control bar. (The Request POI row is set apart by its own rule.)
