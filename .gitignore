@@ -11,5 +11,28 @@ coverage/
 playwright-report/
 test-results/
 
+# Audio and video recordings: never committed, even by accident
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.ogg
+*.oga
+*.opus
+*.webm
+*.weba
+*.flac
+*.wma
+*.amr
+*.3gp
+*.caf
+*.aif
+*.aiff
+*.mka
+*.mp4
+*.mov
+*.mkv
+*.avi
+
 .DS_Store
 Thumbs.db
