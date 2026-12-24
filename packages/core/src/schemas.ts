@@ -30,6 +30,8 @@ export const DebateConfigSchema = z.object({
   closingProtectedMs: ms,
   questionMs: ms,
   safeMs: ms,
+  // A config written before the switch existed reads as off.
+  recording: z.boolean().default(false),
 });
 
 export const SenderSchema = z.discriminatedUnion("role", [

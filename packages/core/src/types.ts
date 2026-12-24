@@ -44,6 +44,11 @@ export interface DebateConfig {
   closingProtectedMs: number;
   questionMs: number;
   safeMs: number;
+  /**
+   * Record and transcribe (SPEC.md "Transcripts"), off by default. A config
+   * without it reads as off: the message schema fills in false.
+   */
+  recording: boolean;
 }
 
 // ─── State ───────────────────────────────────────────────────────────────────

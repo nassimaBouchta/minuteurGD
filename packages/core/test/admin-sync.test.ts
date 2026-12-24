@@ -11,6 +11,7 @@ import {
   isExpired,
   listPopups,
   parseCommandRequest,
+  parseEvent,
   phase,
   questionLeftMs,
   receive,
@@ -19,6 +20,7 @@ import {
   restoreAuthority,
   ROUND_TTL_MS,
   safeLeftMs,
+  SLOT_IDS,
   tick,
   usedMs,
   validateConfig,
@@ -752,5 +754,59 @@ describe("Admin and sync", () => {
     const published = JSON.stringify({ log: round.log, state: round.state });
     for (const token of tokens) expect(published).not.toContain(token);
     expect(round.state.claims["opp-3"]).toBe("device-opp-3-new");
+  });
+
+  it("Turning Record and transcribe on or off is accepted whenever settings can change, even during a speech, and changes nothing in the speech's timing.", () => {
+    const round = createRound();
+    const update = (config: DebateConfig, t: number) => round.admin({ type: "UPDATE_CONFIG", config }, t);
+    const timing = (t: number) => ({ left: remainingMs(round.state, t), safe: safeLeftMs(round.state, t), phase: phase(round.state, t) });
+
+    // Before the first speech.
+    ok(update(testConfig({ recording: true }), SETUP_AT + 30_000));
+    expect(round.state.config?.recording).toBe(true);
+
+    // During a speech, in safe time: the clock, safe time and the phase are as they were.
+    ok(round.start("prop-1st", T0));
+    ok(round.request("opp-1", T0 + 70_000));
+    ok(round.decline("opp-1", T0 + 72_000));
+    const before = timing(T0 + 75_000);
+    ok(update(testConfig({ recording: false }), T0 + 74_000));
+    expect(round.state.config?.recording).toBe(false);
+    expect(timing(T0 + 75_000)).toEqual(before);
+    ok(update(testConfig({ recording: true }), T0 + 74_500));
+    expect(timing(T0 + 75_000)).toEqual(before);
+
+    // While paused, and between speeches.
+    ok(round.pause(T0 + 80_000));
+    ok(update(testConfig({ recording: false }), T0 + 81_000));
+    ok(round.resume(T0 + 82_000));
+    ok(round.done(T0 + 100_000));
+    ok(update(testConfig({ recording: true }), T0 + 101_000));
+    expect(round.state.config?.recording).toBe(true);
+
+    // Not once the round is finished, like every other setting.
+    for (const slotId of SLOT_IDS.slice(1)) {
+      ok(round.start(slotId, T0 + 200_000));
+      ok(round.done(T0 + 210_000));
+    }
+    expect(round.state.finished).toBe(true);
+    rejected(update(testConfig({ recording: false }), T0 + 220_000), "ROUND_FINISHED");
+  });
+
+  it("A config without `recording` reads as Record and transcribe off.", () => {
+    const { recording: _, ...withoutRecording } = testConfig({ recording: true });
+    expect("recording" in withoutRecording).toBe(false);
+
+    const command = parseCommandRequest({ from: { role: "admin" }, command: { type: "CREATE_ROUND", config: withoutRecording } });
+    expect(command?.command.type === "CREATE_ROUND" && command.command.config.recording).toBe(false);
+
+    const event = parseEvent({ version: 1, at: SETUP_AT, by: ADMIN, type: "ROUND_CREATED", config: withoutRecording });
+    expect(event?.type === "ROUND_CREATED" && event.config.recording).toBe(false);
+
+    // A round created by a version without the switch, then replayed, records nothing.
+    const round = createRound();
+    const created = round.log[0];
+    const old = { ...created, config: withoutRecording };
+    expect(replay([parseEvent(old)!]).config?.recording).toBe(false);
   });
 });

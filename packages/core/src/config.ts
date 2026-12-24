@@ -41,6 +41,8 @@ export interface WsdConfigInput {
   closingProtectedMs?: number;
   questionMs?: number;
   safeMs?: number;
+  /** Record and transcribe. Default false. */
+  recording?: boolean;
 }
 
 /** Speaker ids are fixed: prop-1, prop-2, prop-3, opp-1, opp-2, opp-3. */
@@ -100,6 +102,7 @@ export function createWsdConfig(input: WsdConfigInput): DebateConfig {
     closingProtectedMs: input.closingProtectedMs ?? DEFAULT_CLOSING_PROTECTED_MS,
     questionMs: input.questionMs ?? DEFAULT_QUESTION_MS,
     safeMs: input.safeMs ?? DEFAULT_SAFE_MS,
+    recording: input.recording ?? false,
   };
   if (timeMode === "interactive") {
     const pool = input.teamPoolMs ?? DEFAULT_TEAM_POOL_MS;
@@ -195,6 +198,7 @@ export function validateConfig(config: DebateConfig): string[] {
     if (!isWholeMs(config[key])) problems.push(`${key} must be whole, non-negative milliseconds`);
   }
   if (config.questionMs <= 0) problems.push("question time must be positive");
+  if (typeof config.recording !== "boolean") problems.push("recording must be on or off");
   return problems;
 }
 
