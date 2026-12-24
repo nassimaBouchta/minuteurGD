@@ -7,14 +7,8 @@ import { useT } from "../i18n/index.tsx";
 import { BAND_CLASSES } from "./band.ts";
 import type { LiveView } from "./view.ts";
 
-/**
- * The recording indicator (SPEC.md "Consent and the recording indicator"):
- * capturing while a speech runs, on between speeches and while paused, or
- * failed with its reason. In the band's text colour, in words.
- */
-export type RecordingIndicator = { kind: "capturing" } | { kind: "on" } | { kind: "failed"; text: string };
-
-export function PhaseBand({ view, recording = null }: { view: LiveView; recording?: RecordingIndicator | null }) {
+/** `panelTitle`: the open panel's title, where that panel shows it in the band (the transcript, in the lab), at its inline end. */
+export function PhaseBand({ view, panelTitle = null }: { view: LiveView; panelTitle?: string | null }) {
   const t = useT();
   return (
     <div data-testid="band" data-zone="band" data-band={view.band} className={`live-band ${BAND_CLASSES[view.band]}`}>
@@ -34,10 +28,9 @@ export function PhaseBand({ view, recording = null }: { view: LiveView; recordin
           </>
         )}
         {/* At the end of the detail, so on a narrow screen it shares the countdown's line rather than adding one. */}
-        {recording !== null && (
-          <span className="live-band-recording" data-testid="recording" data-recording={recording.kind} role="status">
-            {recording.kind === "capturing" && <span className="live-band-dot" aria-hidden="true" />}
-            {recording.kind === "capturing" ? t.recording.capturing : recording.kind === "on" ? t.recording.on : recording.text}
+        {panelTitle !== null && (
+          <span className="live-band-panel" data-testid="band-panel-title">
+            {panelTitle}
           </span>
         )}
       </span>

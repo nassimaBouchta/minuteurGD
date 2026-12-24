@@ -1,5 +1,6 @@
 // The event log (SPEC.md "Admin live screen on the projector"): hidden by
-// default, opened as a side panel. Undone events stay in the log, struck through.
+// default, opened from the settings panel, in its place, with a way back to
+// the settings. Undone events stay in the log, struck through.
 import { ADMIN, AUTO, cancelledVersions } from "@debate-timer/core";
 import type { DebateConfig, RoundEvent } from "@debate-timer/core";
 import { memo } from "react";
@@ -34,11 +35,12 @@ function detail(event: RoundEvent, config: DebateConfig, t: Messages) {
 export const EventLog = memo(function EventLog({
   log,
   config,
-  onClose,
+  onBack,
 }: {
   log: readonly RoundEvent[];
   config: DebateConfig;
-  onClose: () => void;
+  /** Back to the settings, where the log was opened from. */
+  onBack: () => void;
 }) {
   const t = useT();
   const cancelled = cancelledVersions(log);
@@ -47,8 +49,8 @@ export const EventLog = memo(function EventLog({
     <section className="flex flex-col gap-3 p-4" data-testid="event-log">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-bold">{t.log.title}</h2>
-        <Button size="sm" onClick={onClose}>
-          {t.controls.closePanel}
+        <Button size="sm" onClick={onBack} data-testid="back-to-settings">
+          {t.controls.backToSettings}
         </Button>
       </div>
       <ol className="flex flex-col">

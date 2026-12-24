@@ -121,20 +121,16 @@ export const fr: Messages = {
   recording: {
     section: "Transcription",
     switch: "Enregistrer et transcrire",
-    hint: "La salle voit un indicateur d'enregistrement tant que c'est activé. Demandez d'abord leur accord aux débatteurs.",
+    hint: "L'écran n'indique pas que le débat est enregistré : prévenez la salle et demandez d'abord leur accord aux débatteurs.",
     needsCode: "Saisissez d'abord le code d'accès du club",
     code: "Code d'accès du club",
     codeHint: "Gardé sur cet ordinateur uniquement. Jamais affiché, jamais enregistré avec le débat.",
     noWakeLock: "Ce navigateur ne peut pas empêcher la mise en veille : si l'ordinateur se met en veille, l'enregistrement s'arrête.",
     captionsNotice: "Les sous-titres en direct utilisent la reconnaissance vocale de Google dans Chrome ; l'audio est envoyé à Google et à Cloudflare.",
-    capturing: "Enregistrement",
-    on: "Enregistrement activé",
-    failed: "Échec de l'enregistrement",
   },
 
   transcript: {
     title: "Transcription",
-    draft: "Brouillon automatique : il peut contenir des erreurs.",
     export: "Exporter (.txt)",
     neurons: "Neurones utilisés : {count}",
     empty: "Le texte apparaît ici quelques secondes après les paroles.",
@@ -198,7 +194,7 @@ export const fr: Messages = {
     confirmCloseTranscript: "Clôturer le débat\u00a0? Son journal et sa transcription seront supprimés de cet appareil.",
     transcript: "Transcription",
     cancel: "Retour",
-    closePanel: "Fermer",
+    backToSettings: "Retour aux paramètres",
   },
 
   log: {

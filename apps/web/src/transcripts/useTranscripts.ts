@@ -4,9 +4,9 @@
 // round has recorded, its transcript stays reachable until the round closes,
 // even if recording is turned off.
 import type { RoundEvent } from "@debate-timer/core";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import type { RoundHost } from "../round/host.ts";
-import type { TranscriptController, TranscriptSnapshot } from "./controller.ts";
+import type { TranscriptController } from "./controller.ts";
 import type { CaptionController } from "./liveCaptions.ts";
 
 export type TranscriptsModule = typeof import("./lab.ts");
@@ -56,12 +56,4 @@ export function useTranscripts(host: RoundHost, active: boolean): { transcripts:
     };
   }, [host, active]);
   return state;
-}
-
-const NO_SNAPSHOT = () => null;
-const NO_SUBSCRIBE = () => () => undefined;
-
-/** The controller's snapshot, or null before it has started. */
-export function useTranscriptSnapshot(controller: TranscriptController | null): TranscriptSnapshot | null {
-  return useSyncExternalStore(controller?.subscribe ?? NO_SUBSCRIBE, controller?.getSnapshot ?? NO_SNAPSHOT);
 }

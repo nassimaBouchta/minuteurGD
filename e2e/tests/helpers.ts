@@ -44,6 +44,13 @@ export const requestButton = (page: Page, name: string) => requests(page).getByR
 export const popup = (page: Page, askerId: string) => page.getByTestId(`popup-${askerId}`);
 export const control = (page: Page, name: string) => controls(page).getByRole("button", { name, exact: true });
 
+/** Opens the event log: from the settings (the gear), in their place. */
+export async function openLog(page: Page, names = { settings: "Settings", log: "Event log" }): Promise<void> {
+  await control(page, names.settings).click();
+  await page.getByTestId("panel-settings").getByRole("button", { name: names.log, exact: true }).click();
+  await expect(page.getByTestId("panel-log")).toBeVisible();
+}
+
 export async function expectBand(page: Page, kind: BandKind): Promise<void> {
   await expect(band(page)).toHaveAttribute("data-band", kind);
 }

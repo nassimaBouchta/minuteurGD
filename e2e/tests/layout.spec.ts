@@ -14,7 +14,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { ar } from "../../apps/web/src/i18n/ar.ts";
 import { fr } from "../../apps/web/src/i18n/fr.ts";
 import type { Messages } from "../../apps/web/src/i18n/en.ts";
-import { ALI, NAMES, control, createRound, expectBand, openAdmin, popup, requestButton, wait } from "./helpers.ts";
+import { ALI, NAMES, control, createRound, expectBand, openAdmin, openLog, popup, requestButton, wait } from "./helpers.ts";
 import { findLayoutProblems, findUnreachableButtons } from "./layout-check.ts";
 
 // Each test checks and photographs up to eight states, which takes longer than most when the tests run side by side.
@@ -121,9 +121,31 @@ async function check(page: Page, testInfo: TestInfo, size: Size, file: string): 
   await page.screenshot({ path: shot });
   await testInfo.attach(`${size.name} ${file}`, { path: shot, contentType: "image/png" });
   const problems = [...(await page.evaluate(findLayoutProblems)), ...(await page.evaluate(findUnreachableButtons))];
+  if (BAR_NEVER_SCROLLS.has(size.name) && (await barScrolls(page))) problems.push("the control bar scrolls sideways");
   const known = problems.filter((problem) => size.known?.some((pattern) => pattern.test(problem)));
   for (const problem of known) testInfo.annotations.push({ type: "known limit", description: `${size.name}, ${file}: ${problem}` });
   expect.soft(problems.filter((problem) => !known.includes(problem)), `${size.name}, ${file}`).toEqual([]);
+}
+
+/** On these screens the control bar never scrolls sideways: only on a short one (SPEC.md "Admin live screen on the projector"). */
+const BAR_NEVER_SCROLLS = new Set(["projector-1920x1080", "laptop-1366x768"]);
+
+/** Whether anything in the control bar scrolls sideways, or could. */
+const barScrolls = (page: Page) =>
+  page.getByTestId("controls").evaluate((bar) => [bar, ...bar.querySelectorAll("*")].some((el) => /auto|scroll/.test(getComputedStyle(el).overflowX) || el.scrollWidth > el.clientWidth + 1));
+
+/** The settings gear: last, in the bar's corner at the inline end, on Close round's row and at least 24 px clear of it, 44 px or more, with its tooltip. */
+async function expectGearInCorner(page: Page, t: Messages, language: "fr" | "ar"): Promise<void> {
+  const controls = page.getByTestId("controls");
+  const gear = controls.getByRole("button", { name: t.controls.settings, exact: true });
+  await expect(gear).toHaveAttribute("title", t.controls.settings);
+  const g = await gear.boundingBox();
+  const c = await controls.getByRole("button", { name: t.controls.closeRound, exact: true }).boundingBox();
+  if (g === null || c === null) throw new Error("no gear or no Close round");
+  expect(Math.min(g.width, g.height)).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(g.y + g.height / 2 - (c.y + c.height / 2))).toBeLessThan(2);
+  if (language === "fr") expect(g.x - (c.x + c.width)).toBeGreaterThanOrEqual(24);
+  else expect(c.x - (g.x + g.width)).toBeGreaterThanOrEqual(24);
 }
 
 /** Creates a round in this language, with long names, in its mode. */
@@ -175,13 +197,14 @@ for (const size of SIZES) {
         await popup(page, "opp-1").getByRole("button", { name: t.live.accept, exact: true }).click();
         await expectBand(page, "question");
         await expect(page.getByTestId("ending").getByRole("button")).toHaveText([t.controls.end, t.controls.closeRound]);
+        await expectGearInCorner(page, t, language);
         await shot("3-question");
 
-        // The event log open while the popups wait: the speech and the panel slot share the content, the POIs above the log.
-        await controls.getByRole("button", { name: t.controls.log, exact: true }).click();
-        await expect(page.getByTestId("panel-log")).toBeVisible();
+        // The event log, opened from the settings, while the popups wait: the speech and the panel slot share the content, the POIs above the log.
+        await openLog(page, { settings: t.controls.settings, log: t.controls.log });
         await shot("4-question-log");
-        await controls.getByRole("button", { name: t.controls.log, exact: true }).click();
+        await controls.getByRole("button", { name: t.controls.settings, exact: true }).click();
+        await expect(page.getByTestId("panel-log")).toHaveCount(0);
 
         // No popups left: the clock has the full width.
         await wait(page, 15_000);
@@ -223,7 +246,7 @@ for (const size of SIZES) {
         await shot("8-paused");
       });
 
-      test(`with Record and transcribe on, the recording indicator and the Transcript panel fit, in ${languageName}`, async ({ page }, testInfo) => {
+      test(`with Record and transcribe on, the Transcript panel and its title in the band fit, in ${languageName}`, async ({ page }, testInfo) => {
         const t = MESSAGES[language];
         const names = LONG_NAMES[language];
         const controls = page.getByTestId("controls");
@@ -263,13 +286,15 @@ for (const size of SIZES) {
         await page.getByTestId("access-code").fill("a-club-code-of-16-chars");
         await page.getByTestId("recording-switch").check();
         await page.locator("form button[type=submit]").click();
-        await expect(page.getByTestId("recording")).toHaveText(t.recording.on);
+        // No recording indicator in the band (the lab's experiment).
+        await expect(page.getByTestId("recording")).toHaveCount(0);
         await shot("1-waiting");
 
         await controls.getByRole("button", { name: t.controls.start, exact: true }).click();
-        await expect(page.getByTestId("recording")).toHaveText(t.recording.capturing);
         await controls.getByRole("button", { name: t.controls.transcript, exact: true }).click();
-        await expect(page.getByTestId("transcript")).toContainText(t.transcript.draft);
+        // Its title in the band, its captions right under it.
+        await expect(page.getByTestId("band-panel-title")).toHaveText(t.transcript.title);
+        await expectGearInCorner(page, t, language);
         await expect(page.getByTestId("captions")).toContainText(PASSAGES[language]);
         await shot("2-capturing-transcript");
 
@@ -282,7 +307,6 @@ for (const size of SIZES) {
 
         await controls.getByRole("button", { name: t.controls.pause, exact: true }).click();
         await expectBand(page, "paused");
-        await expect(page.getByTestId("recording")).toHaveText(t.recording.on);
         await shot("4-paused");
       });
 
@@ -304,14 +328,15 @@ for (const size of SIZES) {
           await shot(`${i + 1}-open`);
         }
         // A panel opened while the first popup, a pending one (the tallest kind), waits: it stays whole above the panel.
-        for (const [panel, name] of [["log", t.controls.log], ["settings", t.controls.settings]] as const) {
-          const toggle = page.getByTestId("controls").getByRole("button", { name, exact: true });
-          await toggle.click();
-          await expect(page.getByTestId(`panel-${panel}`)).toBeVisible();
-          await shot(`3-open-${panel}`);
-          await toggle.click();
-          await expect(page.getByTestId(`panel-${panel}`)).toHaveCount(0);
-        }
+        const gear = page.getByTestId("controls").getByRole("button", { name: t.controls.settings, exact: true });
+        await gear.click();
+        await expect(page.getByTestId("panel-settings")).toBeVisible();
+        await shot("3-open-settings");
+        await page.getByTestId("panel-settings").getByRole("button", { name: t.controls.log, exact: true }).click();
+        await expect(page.getByTestId("panel-log")).toBeVisible();
+        await shot("3-open-log");
+        await gear.click();
+        await expect(page.getByTestId("panel-log")).toHaveCount(0);
         // Safe time: the first popup answered Later, then the others declined, down to one popup.
         await popup(page, "opp-1").getByRole("button", { name: t.live.later, exact: true }).click();
         await expectBand(page, "safe");

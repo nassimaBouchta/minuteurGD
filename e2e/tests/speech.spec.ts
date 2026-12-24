@@ -2,7 +2,7 @@
 // (SPEC.md "POI rules" and "Speech lifecycle").
 import { expect, test } from "@playwright/test";
 import { DEFAULT_SAFE_MS } from "@debate-timer/core";
-import { ALI, band, clock, control, createRound, expectBand, popup, requestButton, requests, wait } from "./helpers.ts";
+import { ALI, band, clock, control, createRound, expectBand, openLog, popup, requestButton, requests, wait } from "./helpers.ts";
 
 test("runs a speech with POIs from Start to its automatic end at 0:00", async ({ page }) => {
   await createRound(page);
@@ -80,7 +80,7 @@ test("runs a speech with POIs from Start to its automatic end at 0:00", async ({
   await expect(page.getByTestId("speech")).toHaveText("1st Opposition");
   await expect(clock(page)).toHaveText("5:00");
 
-  await control(page, "Event log").click();
+  await openLog(page);
   const ended = page.getByTestId("event-log").locator("li", { hasText: "Speech ended" });
   await expect(ended).toContainText("10:05:25");
   await expect(ended).toContainText("Automatic");

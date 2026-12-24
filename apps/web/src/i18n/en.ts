@@ -129,20 +129,16 @@ export const en = {
   recording: {
     section: "Transcript",
     switch: "Record and transcribe",
-    hint: "The room sees a recording indicator while this is on. Ask the debaters for their consent first.",
+    hint: "The screen does not show that the round is recorded: tell the room, and ask the debaters for their consent first.",
     needsCode: "Enter the club's access code first",
     code: "Club access code",
     codeHint: "Kept on this laptop only. Never shown, and never saved with the round.",
     noWakeLock: "This browser cannot keep the laptop awake: if it goes to sleep, recording stops.",
     captionsNotice: "Live captions use Google speech recognition in Chrome; audio is sent to Google and Cloudflare.",
-    capturing: "Recording",
-    on: "Recording on",
-    failed: "Recording failed",
   },
 
   transcript: {
     title: "Transcript",
-    draft: "Automatic draft: it may contain errors.",
     export: "Export (.txt)",
     neurons: "Neurons used: {count}",
     empty: "The text appears here a few seconds after the words are said.",
@@ -206,7 +202,7 @@ export const en = {
     confirmCloseTranscript: "Close the round? Its log and its transcript are deleted from this device.",
     transcript: "Transcript",
     cancel: "Cancel",
-    closePanel: "Close",
+    backToSettings: "Back to settings",
   },
 
   log: {

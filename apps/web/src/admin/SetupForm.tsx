@@ -21,9 +21,11 @@ export interface SetupFormProps {
   /** Sends the config; returns the rejection, if any. */
   onSubmit: (config: DebateConfig) => RejectionReason | null;
   onCancel?: () => void;
+  /** Beside the title: in the settings panel, the Event log button. */
+  aside?: ReactNode;
 }
 
-export function SetupFormView({ mode, initial, running, onLanguageChange, onSubmit, onCancel }: SetupFormProps) {
+export function SetupFormView({ mode, initial, running, onLanguageChange, onSubmit, onCancel, aside }: SetupFormProps) {
   const locks = running?.locks;
   const t = useT();
   const id = useId();
@@ -66,7 +68,10 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
 
   return (
     <form onSubmit={submit} noValidate className="@container mx-auto flex max-w-5xl flex-col gap-8 p-6">
-      <h1 className="text-3xl font-bold">{mode === "create" ? t.setup.newRound : t.setup.settings}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold">{mode === "create" ? t.setup.newRound : t.setup.settings}</h1>
+        {aside}
+      </div>
 
       <div className="max-w-xs">
           <Field label={t.setup.language} htmlFor={fieldId("language")}>

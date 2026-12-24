@@ -85,8 +85,13 @@ test("after the last speech the round is finished, and Undo reopens it", async (
     await endSpeech(page);
   }
   await expectBand(page, "finished");
-  await expect(control(page, "Settings")).toBeDisabled();
-  await expect(controls(page)).toContainText("The round is finished");
+  // The settings say why they can no longer change; the event log stays reachable from them.
+  await control(page, "Settings").click();
+  await expect(page.getByTestId("panel-settings")).toContainText("The round is finished");
+  await page.getByTestId("panel-settings").getByRole("button", { name: "Event log", exact: true }).click();
+  await expect(page.getByTestId("panel-log")).toBeVisible();
+  await control(page, "Settings").click();
+  await expect(page.getByTestId("panel-log")).toHaveCount(0);
   await control(page, "Undo").click();
   await expectBand(page, "noPois");
   await expect(page.getByTestId("speech")).toHaveText("Proposition reply");
@@ -131,7 +136,7 @@ test("an unknown address opens the admin screen", async ({ page }) => {
   }
 });
 
-test("End speech and Close round sit apart from the frequent actions, at the inline end", async ({ page }) => {
+test("End speech and Close round sit apart from the frequent actions, at the inline end, and the settings gear last, in the corner", async ({ page }) => {
   await createRound(page);
   await control(page, "Start speech").click();
   const box = async (name: string) => {
@@ -141,12 +146,44 @@ test("End speech and Close round sit apart from the frequent actions, at the inl
   };
   const pause = await box("Pause");
   const undo = await box("Undo");
-  const log = await box("Event log");
   const end = await box("End speech");
   const close = await box("Close round");
-  // In reading order: Pause, Undo, ..., Event log, then a wide gap, End speech, Close round.
+  const gear = await box("Settings");
+  // In reading order: Pause, Undo, then a wide gap, End speech, Close round, then the gear in the corner, clear of Close round.
   expect(pause.x).toBeLessThan(undo.x);
-  expect(end.x - (log.x + log.width)).toBeGreaterThanOrEqual(40);
+  expect(end.x - (undo.x + undo.width)).toBeGreaterThanOrEqual(40);
   expect(close.x).toBeGreaterThan(end.x);
-  expect(close.x + close.width).toBeCloseTo(1280 - 16, 0);
+  expect(gear.x - (close.x + close.width)).toBeGreaterThanOrEqual(24);
+  expect(gear.x + gear.width).toBeCloseTo(1280 - 16, 0);
+  expect(Math.min(gear.width, gear.height)).toBeGreaterThanOrEqual(44);
+  await expect(control(page, "Event log")).toHaveCount(0);
+});
+
+test("a panel's button opens and closes it and is filled while it is open; the event log opens from the settings, with a way back", async ({ page }) => {
+  await createRound(page);
+  const gear = control(page, "Settings");
+  const settings = page.getByTestId("panel-settings");
+  // The gear says what it is, as a tooltip and to a screen reader.
+  await expect(gear).toHaveAttribute("title", "Settings");
+  await expect(gear).toHaveAttribute("aria-pressed", "false");
+  await expect(gear).toHaveCSS("background-color", "rgb(255, 255, 255)");
+
+  await gear.click();
+  await expect(settings).toBeVisible();
+  await expect(gear).toHaveAttribute("aria-pressed", "true");
+  await expect(gear).toHaveCSS("background-color", "rgb(44, 18, 0)");
+  // No Close button: the gear closes the panel.
+  await expect(page.getByTestId("panel-settings").getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+
+  await settings.getByRole("button", { name: "Event log", exact: true }).click();
+  const log = page.getByTestId("panel-log");
+  await expect(log).toBeVisible();
+  await expect(settings).toHaveCount(0);
+  await expect(gear).toHaveAttribute("aria-pressed", "true");
+  await log.getByRole("button", { name: "Back to settings", exact: true }).click();
+  await expect(settings).toBeVisible();
+
+  await gear.click();
+  await expect(settings).toHaveCount(0);
+  await expect(gear).toHaveAttribute("aria-pressed", "false");
 });

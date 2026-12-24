@@ -149,7 +149,6 @@ test("with Record and transcribe off, no transcript code loads and the microphon
   await countMicrophone(page);
   const seen = await fakeEndpoint(page, []);
   await createRound(page);
-  await expect(page.getByTestId("recording")).toHaveCount(0);
   await expect(control(page, "Transcript")).toHaveCount(0);
 
   await control(page, "Start speech").click();
@@ -170,25 +169,24 @@ test("records a speech from the fake microphone and shows its draft captions, la
   // The code never reaches the screen or the log.
   await expect(page.locator("body")).not.toContainText(CODE);
 
-  const indicator = page.getByTestId("recording");
-  await expect(indicator).toHaveAttribute("data-recording", "on");
-  await expect(indicator).toHaveText("Recording on");
+  // No recording indicator in the band (the lab's experiment).
+  await expect(page.getByTestId("recording")).toHaveCount(0);
   expect(await microphoneRequests(page)).toBe(1);
 
   await control(page, "Start speech").click();
-  await expect(indicator).toHaveAttribute("data-recording", "capturing");
-  await expect(indicator).toHaveText("Recording");
   await control(page, "Transcript").click();
   const panel = page.getByTestId("transcript");
-  await expect(panel).toContainText("Automatic draft: it may contain errors.");
-  // During the speech: Whisper's captions as subtitles (no speech recognition in this browser), not the whole transcript.
+  // Its title in the band, no draft line, and its button pressed.
+  await expect(page.getByTestId("band-panel-title")).toHaveText("Transcript");
+  await expect(panel).not.toContainText("Automatic draft");
+  await expect(control(page, "Transcript")).toHaveAttribute("aria-pressed", "true");
+  // During the speech: Whisper's captions (no speech recognition in this browser), not the whole transcript.
   await expect(page.getByTestId("captions")).toHaveAttribute("data-source", "whisper");
   await expect(page.getByTestId("captions-speaker")).toHaveText("Sara");
   await expect(page.getByTestId("transcript-items")).toHaveCount(0);
 
   await page.waitForTimeout(3_000); // three seconds of the fake microphone
   await endSpeech(page); // the end of a speech always cuts
-  await expect(indicator).toHaveAttribute("data-recording", "on");
 
   await expect(page.getByTestId("transcript-text")).toHaveText([/Sara\s+Good evening everyone\./]);
   await expect(panel).not.toContainText("Thanks for watching");

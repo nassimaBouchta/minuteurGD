@@ -1,12 +1,13 @@
 // The Transcript panel (SPEC.md "Captions", "The round's transcript" and the
 // lab's experiment with Chrome's speech recognition): in the panel slot,
-// after the POIs. During a speech it shows the captions of the last 15 s, in
-// a size that fits the panel, each speaker's text under their name: from the
-// browser's speech recognition where it works, otherwise Whisper's text. The
-// two never mix, and only Whisper's text makes the transcript. Between
-// speeches and after the round it shows the whole transcript so far, with
-// Export. Every line is marked as an automatic draft, and any failure is one
-// line here, never in the round.
+// after the POIs. Its title is in the phase band, and its button in the
+// control bar opens and closes it. During a speech it is the captions of the
+// last 15 s, from right under the band, in a size that fits the panel, each
+// speaker's text under their name: from the browser's speech recognition
+// where it works, otherwise Whisper's text. The two never mix, and only
+// Whisper's text makes the transcript. Between speeches and after the round
+// it shows the whole transcript so far, with Export. Any failure is one line
+// here, never in the round.
 import { cancelledVersions } from "@debate-timer/core";
 import type { DebateConfig, RoundEvent } from "@debate-timer/core";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -75,7 +76,6 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   log,
   config,
   speech,
-  onClose,
 }: {
   controller: TranscriptController;
   captions: CaptionController | null;
@@ -83,7 +83,6 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   config: DebateConfig;
   /** The slot of the speech on now, paused or not: the panel shows its captions; otherwise the transcript with Export. */
   speech: string | null;
-  onClose: () => void;
 }) {
   const t = useT();
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -106,19 +105,9 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   };
 
   return (
-    // During a speech the panel is exactly the slot's height: the captions take what the rest leaves.
-    <section ref={ref} className={`flex flex-col gap-3 p-4${speaking ? " h-full" : ""}`} data-testid="transcript">
-      {/* One row, like the other panels' headings: the slot always keeps it whole. */}
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">{t.transcript.title}</h2>
-        <Button size="sm" onClick={onClose}>
-          {t.controls.closePanel}
-        </Button>
-      </div>
+    // During a speech the panel is exactly the slot's height, and the captions take all of it but a problem's line.
+    <section ref={ref} className={`flex flex-col ${speaking ? "h-full gap-2 p-2" : "gap-3 p-4"}`} data-testid="transcript">
       {speech !== null && <Captions slotId={speech} config={config} log={log} chunks={snapshot.chunks} live={live} name={name} t={t} />}
-      <p className="text-sm font-semibold" data-testid="transcript-draft">
-        {t.transcript.draft}
-      </p>
 
       {lines.length > 0 && (
         <ul className="flex flex-col gap-1" data-testid="transcript-status">
