@@ -411,6 +411,7 @@
   /* The recording indicator, at the band's inline end (SPEC.md "Consent and the recording indicator"). */
   .live-band-recording {
     display: flex;
+    align-self: center;
     align-items: center;
     gap: 0.4em;
     margin-inline-start: auto;

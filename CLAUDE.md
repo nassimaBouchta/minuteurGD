@@ -14,6 +14,8 @@ Milestone 2 (single-device mode) is merged into `main` (PR #2): the admin screen
 
 The club release is merged into `main` (PR #3). After the club's testing, branch `ux-responsive` makes the live screen fit every size it must support, following SPEC.md "Ergonomics" (Amélie Boucher's twelve rules): no overlaps, a clock whose digits stay between 12% and 22% of the window's height, the question countdown in the band only, one panel slot (POIs, settings, event log; a transcript later) only while it holds something, End speech and Close round apart from Pause, readable reasons. This is milestone 3 ("Projected layout") brought forward at the owner's request, on the club's feedback; milestones 4–6 stay on hold.
 
+**Transcripts lab.** At the owner's request, to test transcripts at a live debate before the tests on real recordings, branch `transcripts-v1` builds a first, reduced version of SPEC.md "Transcripts": `recording` in `DebateConfig`, the switch and the access code in the setup form, the band's recording indicator, recording and VAD cutting (`src/transcripts/vad.ts`), the Transcript panel and the text export, and Wake Lock. Not built: summaries and highlights, PDF export, the Motion field, the Close round warning tied to the last export. Everything under `src/transcripts/` except `accessCode.ts`, `forget.ts` and `useTranscripts.ts` is loaded on demand (`lab.ts`), only once the round records; `controller.ts` takes its clock, timers, microphone, endpoint, storage and wake lock as parameters, so it is unit-tested in Node. The endpoint is `apps/web/worker/index.ts` (it moves to `apps/worker` at milestone 4), deployed only as the Worker `minuteur-gd-lab` (`wrangler.jsonc` environment `lab`, `pnpm run deploy:lab`), never as `minuteur-gd`.
+
 Core's public API is in `packages/core/src/index.ts`: `handle`/`tick` for the authority, `replay`/`receive` for devices, the derived values in `derive.ts`, and `canUpdateConfig`/`settingsLocks` in `settings.ts` for the settings form. `timing.ts` and `automatic.ts` are internal.
 
 The admin app (`apps/web`):
@@ -55,6 +57,7 @@ pnpm --filter @debate-timer/e2e exec playwright install chromium               #
 pnpm build && pnpm wrangler deploy --dry-run       # checks the Cloudflare config, no login needed
 pnpm build && pnpm wrangler dev                    # serves the build locally as Cloudflare would (http://localhost:8787)
 pnpm run deploy                                    # builds and deploys to Cloudflare: only when the owner asks
+pnpm run deploy:lab                                # builds and deploys the transcripts lab (minuteur-gd-lab): only when the owner asks
 ```
 
 Never run `pnpm run deploy` or `wrangler deploy` unless the owner asks for it; the owner logs in to Cloudflare (`pnpm wrangler login`). `pnpm deploy` (without `run`) is a built-in pnpm command, not this script. From milestone 4, `wrangler dev` also runs the Worker and its Durable Objects locally.

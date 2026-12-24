@@ -2,8 +2,8 @@
 // a fake Workers AI binding: no test spends neurons.
 import { describe, expect, it } from "vitest";
 import { encodeWav } from "../src/transcripts/audio.ts";
-import { handle, MODEL, nextUtcMidnight } from "../worker/index.ts";
-import type { Env } from "../worker/index.ts";
+import { handle, MODEL, nextUtcMidnight } from "../worker/transcribe.ts";
+import type { Env } from "../worker/transcribe.ts";
 import { voice } from "./audio-fixtures.ts";
 
 const CODE = "a-club-code-of-16-chars";

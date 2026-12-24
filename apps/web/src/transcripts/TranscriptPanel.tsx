@@ -89,24 +89,16 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   return (
     <section ref={ref} className="flex flex-col gap-3 p-4" data-testid="transcript">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col">
-          <h2 className="text-xl font-bold">{t.transcript.title}</h2>
-          <p className="text-sm font-semibold" data-testid="transcript-draft">
-            {t.transcript.draft}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!speaking && (
-            <Button size="sm" onClick={exportText} disabled={transcript.items.length === 0} data-testid="transcript-export">
-              {t.transcript.export}
-            </Button>
-          )}
-          <Button size="sm" onClick={onClose}>
-            {t.controls.closePanel}
-          </Button>
-        </div>
+      {/* One row, like the other panels' headings: the slot always keeps it whole. */}
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-bold">{t.transcript.title}</h2>
+        <Button size="sm" onClick={onClose}>
+          {t.controls.closePanel}
+        </Button>
       </div>
+      <p className="text-sm font-semibold" data-testid="transcript-draft">
+        {t.transcript.draft}
+      </p>
 
       {lines.length > 0 && (
         <ul className="flex flex-col gap-1" data-testid="transcript-status">
@@ -129,10 +121,16 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           {t.transcript.pending}
         </p>
       )}
-      {!speaking && neuronsUsed(snapshot.chunks) > 0 && (
-        <p className="text-sm" dir="auto">
-          {fillText(t.transcript.neurons, { count: String(Math.round(neuronsUsed(snapshot.chunks))) })}
-        </p>
+      {/* Between speeches and after the round: Export, at the end of the transcript, where the panel follows it. */}
+      {!speaking && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button size="sm" onClick={exportText} disabled={transcript.items.length === 0} data-testid="transcript-export">
+            {t.transcript.export}
+          </Button>
+          {neuronsUsed(snapshot.chunks) > 0 && (
+            <span className="text-sm">{fillText(t.transcript.neurons, { count: String(Math.round(neuronsUsed(snapshot.chunks))) })}</span>
+          )}
+        </div>
       )}
     </section>
   );

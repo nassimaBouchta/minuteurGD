@@ -218,6 +218,46 @@ for (const size of SIZES) {
         await shot("8-paused");
       });
 
+      test(`with Record and transcribe on, the recording indicator and the Transcript panel fit, in ${languageName}`, async ({ page }, testInfo) => {
+        const t = MESSAGES[language];
+        const names = LONG_NAMES[language];
+        const controls = page.getByTestId("controls");
+        const shot = (state: string) => check(page, testInfo, size, `${language}-recording-${state}`);
+        // A silent microphone: the layout is checked, not the transcription.
+        await page.addInitScript(() => {
+          navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+        });
+
+        await openAdmin(page);
+        await page.locator("form select").first().selectOption(language);
+        const inputs = page.locator("form input[type=text]");
+        for (const [i, name] of names.entries()) await inputs.nth(i).fill(name);
+        if (MODES[language] === "interactive") await page.locator("input[type=radio][value=interactive]").check();
+        await page.getByTestId("access-code").fill("a-club-code-of-16-chars");
+        await page.getByTestId("recording-switch").check();
+        await page.locator("form button[type=submit]").click();
+        await expect(page.getByTestId("recording")).toHaveText(t.recording.on);
+        await shot("1-waiting");
+
+        await controls.getByRole("button", { name: t.controls.start, exact: true }).click();
+        await expect(page.getByTestId("recording")).toHaveText(t.recording.capturing);
+        await controls.getByRole("button", { name: t.controls.transcript, exact: true }).click();
+        await expect(page.getByTestId("transcript")).toContainText(t.transcript.draft);
+        await shot("2-capturing-transcript");
+
+        // A popup above the open Transcript panel, in the question band.
+        await wait(page, 61_000);
+        await page.getByTestId("requests").getByRole("button", { name: names[5], exact: true }).click();
+        await popup(page, "opp-1").getByRole("button", { name: t.live.accept, exact: true }).click();
+        await expectBand(page, "question");
+        await shot("3-question-transcript");
+
+        await controls.getByRole("button", { name: t.controls.pause, exact: true }).click();
+        await expectBand(page, "paused");
+        await expect(page.getByTestId("recording")).toHaveText(t.recording.on);
+        await shot("4-paused");
+      });
+
       test(`every answer button is whole and can be tapped, with 1, 2 and 3 popups, in ${languageName}`, async ({ page }, testInfo) => {
         const t = MESSAGES[language];
         const names = LONG_NAMES[language];

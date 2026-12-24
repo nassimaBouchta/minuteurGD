@@ -59,3 +59,17 @@ pnpm wrangler dev                # serves the build locally, as Cloudflare would
 ```
 
 **Undo a deploy:** `pnpm wrangler deployments list` shows the recent deployments, and `pnpm wrangler rollback` goes back to the previous one. Laptops that already opened the app pick up the change as described in "Running a round".
+
+### The transcripts lab (branch `transcripts-v1`)
+
+A first, reduced version of SPEC.md "Transcripts", deployed as its own Worker, `minuteur-gd-lab`, so the club's `minuteur-gd` is never touched. It is the same app plus a Worker script that answers `/api/transcribe` with Workers AI (`@cf/openai/whisper-large-v3-turbo`); every other address is a static file, as on `minuteur-gd`. The configuration is the `lab` environment in [apps/web/wrangler.jsonc](apps/web/wrangler.jsonc).
+
+```sh
+pnpm run deploy:lab                                   # builds the app, then deploys minuteur-gd-lab
+pnpm wrangler secret put CLUB_ACCESS_CODE --env lab   # sets the club's access code (at least 16 characters); asks for it
+pnpm wrangler deploy --dry-run --env lab              # checks the lab's configuration without deploying
+```
+
+Until the access code is set, the endpoint refuses every request (`NOT_CONFIGURED`), and the Transcript panel says so. Changing the code locks out every laptop until it enters the new one. Each laptop enters the code once, in the masked field under "Record and transcribe" in the setup form or the settings panel.
+
+Not in the lab yet: summaries and highlights, PDF export. Rerun `pnpm run deploy:lab` after each change on the branch; `pnpm run deploy` still deploys only `minuteur-gd`.

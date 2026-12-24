@@ -33,13 +33,14 @@ export function PhaseBand({ view, recording = null }: { view: LiveView; recordin
             <Countdown ms={view.clockMs} />
           </>
         )}
+        {/* At the end of the detail, so on a narrow screen it shares the countdown's line rather than adding one. */}
+        {recording !== null && (
+          <span className="live-band-recording" data-testid="recording" data-recording={recording.kind} role="status">
+            {recording.kind === "capturing" && <span className="live-band-dot" aria-hidden="true" />}
+            {recording.kind === "capturing" ? t.recording.capturing : recording.kind === "on" ? t.recording.on : recording.text}
+          </span>
+        )}
       </span>
-      {recording !== null && (
-        <span className="live-band-recording" data-testid="recording" data-recording={recording.kind} role="status">
-          {recording.kind === "capturing" && <span className="live-band-dot" aria-hidden="true" />}
-          {recording.kind === "capturing" ? t.recording.capturing : recording.kind === "on" ? t.recording.on : recording.text}
-        </span>
-      )}
     </div>
   );
 }
