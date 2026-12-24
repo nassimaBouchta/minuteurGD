@@ -7,12 +7,15 @@ import type { RoundEvent } from "@debate-timer/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { RoundHost } from "../round/host.ts";
 import type { TranscriptController, TranscriptSnapshot } from "./controller.ts";
+import type { CaptionController } from "./liveCaptions.ts";
 
 export type TranscriptsModule = typeof import("./lab.ts");
 
 export interface Transcripts {
   lab: TranscriptsModule;
   controller: TranscriptController;
+  /** Live captions from the browser's speech recognition; null if they could not start (Whisper's captions then). */
+  captions: CaptionController | null;
 }
 
 /** Whether the round has had Record and transcribe on at any point: its transcript is kept until it closes. */
@@ -26,21 +29,29 @@ export function useTranscripts(host: RoundHost, active: boolean): { transcripts:
     if (!active) return;
     let cancelled = false;
     let controller: TranscriptController | null = null;
+    let captions: CaptionController | null = null;
     import("./lab.ts").then(
       (lab) => {
         if (cancelled) return;
         try {
           controller = lab.startTranscripts(host);
-          setState({ transcripts: { lab, controller }, failed: false });
         } catch {
           setState({ transcripts: null, failed: true });
+          return;
         }
+        try {
+          captions = lab.startCaptions(host);
+        } catch {
+          captions = null;
+        }
+        setState({ transcripts: { lab, controller, captions }, failed: false });
       },
       () => cancelled || setState({ transcripts: null, failed: true }),
     );
     return () => {
       cancelled = true;
       controller?.dispose();
+      captions?.dispose();
       setState({ transcripts: null, failed: false });
     };
   }, [host, active]);

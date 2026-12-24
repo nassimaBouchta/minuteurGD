@@ -221,3 +221,26 @@ function markEntry(mark: { at: number; askerId: string; mark: PoiMark; version: 
 export function neuronsUsed(chunks: readonly TranscriptChunk[]): number {
   return chunks.reduce((sum, chunk) => sum + (chunk.neurons ?? 0), 0);
 }
+
+/** Whisper's caption for the running speech: its latest text, by one speaker, from the transcript. */
+export function latestCaption(items: readonly TranscriptItem[], slotId: string): { speakerId: string; text: string } | null {
+  let head = -1;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i]?.kind === "speech") {
+      head = i;
+      break;
+    }
+  }
+  const heading = items[head];
+  if (heading?.kind !== "speech" || heading.slotId !== slotId) return null; // nothing transcribed yet in this speech
+  let speakerId: string | null = null;
+  const parts: string[] = [];
+  for (let i = items.length - 1; i > head; i--) {
+    const item = items[i];
+    if (item?.kind !== "text") continue; // POI markers and gaps are for the transcript
+    if (speakerId === null) speakerId = item.speakerId;
+    else if (item.speakerId !== speakerId) break;
+    parts.unshift(item.text);
+  }
+  return speakerId === null ? null : { speakerId, text: parts.join(" ") };
+}

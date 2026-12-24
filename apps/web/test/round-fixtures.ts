@@ -46,3 +46,43 @@ export class Driver {
     return started.version;
   }
 }
+
+/** A round the controller follows, as it follows the round host. */
+export class Round extends Driver {
+  private readonly listeners = new Set<() => void>();
+  getSnapshot = () => ({ authority: this.authority });
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  override send(command: Command, at: number): void {
+    super.send(command, at);
+    this.listeners?.forEach((listener) => listener());
+  }
+}
+
+/** Authority time and timers, moved by hand. */
+export class Clock {
+  now = T0;
+  private timers: { at: number; fn: () => void; id: number }[] = [];
+  private nextId = 0;
+  setTimer = (delayMs: number, fn: () => void) => {
+    const id = this.nextId++;
+    this.timers.push({ at: this.now + delayMs, fn, id });
+    return () => {
+      this.timers = this.timers.filter((t) => t.id !== id);
+    };
+  };
+  /** Moves time forward, firing every timer that falls due on the way. */
+  advance(ms: number) {
+    const target = this.now + ms;
+    for (;;) {
+      const due = this.timers.filter((t) => t.at <= target).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+      if (due === undefined) break;
+      this.timers = this.timers.filter((t) => t !== due);
+      this.now = due.at;
+      due.fn();
+    }
+    this.now = target;
+  }
+}

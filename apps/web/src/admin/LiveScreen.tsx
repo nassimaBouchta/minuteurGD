@@ -96,7 +96,7 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
                       failed={transcriptsFailed}
                       log={authority.log}
                       config={config}
-                      speaking={view.running}
+                      speech={state.speech?.slotId ?? null}
                       onClose={closePanel}
                     />
                   )}
@@ -142,7 +142,7 @@ function TranscriptSlot({
   failed: boolean;
   log: Authority["log"];
   config: DebateConfig;
-  speaking: boolean;
+  speech: string | null;
   onClose: () => void;
 }) {
   const t = useT();
@@ -159,7 +159,7 @@ function TranscriptSlot({
   const { TranscriptPanel } = transcripts.lab;
   return (
     <ErrorBoundary fallback={fallback(t.transcript.problem.unavailable)}>
-      <TranscriptPanel controller={transcripts.controller} {...props} />
+      <TranscriptPanel controller={transcripts.controller} captions={transcripts.captions} {...props} />
     </ErrorBoundary>
   );
 }

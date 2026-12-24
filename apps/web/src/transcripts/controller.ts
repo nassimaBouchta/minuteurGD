@@ -134,7 +134,7 @@ export interface TranscriptController {
 }
 
 /** The version of the SPEECH_STARTED that began the running speech, if one runs. */
-function runningStart(log: readonly RoundEvent[], slotId: string, cancelled: ReadonlySet<number>): number | null {
+export function runningStart(log: readonly RoundEvent[], slotId: string, cancelled: ReadonlySet<number>): number | null {
   for (let i = log.length - 1; i >= 0; i--) {
     const event = log[i];
     if (event?.type === "SPEECH_STARTED" && event.slotId === slotId && !cancelled.has(event.version)) return event.version;

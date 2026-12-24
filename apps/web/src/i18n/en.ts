@@ -134,6 +134,7 @@ export const en = {
     code: "Club access code",
     codeHint: "Kept on this laptop only. Never shown, and never saved with the round.",
     noWakeLock: "This browser cannot keep the laptop awake: if it goes to sleep, recording stops.",
+    captionsNotice: "Live captions use Google speech recognition in Chrome; audio is sent to Google and Cloudflare.",
     capturing: "Recording",
     on: "Recording on",
     failed: "Recording failed",
@@ -147,6 +148,7 @@ export const en = {
     empty: "The text appears here a few seconds after the words are said.",
     pending: "More text on its way",
     loading: "Loading the transcript",
+    captionsFailing: "Chrome's live captions keep failing: the captions come from the transcription for now, a few seconds late.",
     gap: { late: "Not transcribed yet", lost: "Not transcribed" },
     poi: {
       requested: "{name} requests a POI",

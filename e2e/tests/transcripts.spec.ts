@@ -25,6 +25,79 @@ async function countMicrophone(page: Page) {
   });
 }
 
+/** A browser without speech recognition: the captions are Whisper's. */
+async function noSpeechRecognition(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.SpeechRecognition;
+    delete w.webkitSpeechRecognition;
+  });
+}
+
+interface FakeSession {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  started: boolean;
+}
+
+/** Chrome's speech recognition, played by the test: `fakeSpeech.hear(...)` and `fakeSpeech.end(...)` act on the latest session. */
+async function fakeSpeechRecognition(page: Page) {
+  await page.addInitScript(() => {
+    type Result = { isFinal: boolean; 0: { transcript: string } };
+    class FakeRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 0;
+      started = false;
+      onresult: ((event: { results: Result[] }) => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      results: Result[] = [];
+      constructor() {
+        speech.sessions.push(this);
+      }
+      start() {
+        this.started = true;
+      }
+      stop() {
+        queueMicrotask(() => this.onend?.());
+      }
+      abort() {}
+    }
+    const speech = {
+      sessions: [] as FakeRecognition[],
+      hear(transcript: string, final: boolean) {
+        const session = speech.sessions[speech.sessions.length - 1]!;
+        const last = session.results[session.results.length - 1];
+        const result: Result = { isFinal: final, 0: { transcript } };
+        if (last !== undefined && !last.isFinal) session.results[session.results.length - 1] = result;
+        else session.results.push(result);
+        session.onresult?.({ results: session.results });
+      },
+      end(error?: string) {
+        const session = speech.sessions[speech.sessions.length - 1]!;
+        if (error !== undefined) session.onerror?.({ error });
+        session.onend?.();
+      },
+    };
+    const w = window as unknown as Record<string, unknown>;
+    delete w.SpeechRecognition;
+    w.webkitSpeechRecognition = FakeRecognition;
+    w.fakeSpeech = speech;
+  });
+}
+
+type FakeSpeech = { sessions: FakeSession[]; hear(transcript: string, final: boolean): void; end(error?: string): void };
+const sessions = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { fakeSpeech: FakeSpeech }).fakeSpeech.sessions.map(({ lang, continuous, interimResults, started }) => ({ lang, continuous, interimResults, started })),
+  );
+const hear = (page: Page, transcript: string, final: boolean) =>
+  page.evaluate(([text, isFinal]) => (window as unknown as { fakeSpeech: FakeSpeech }).fakeSpeech.hear(text, isFinal), [transcript, final] as const);
+const endSession = (page: Page, error: string) => page.evaluate((e) => (window as unknown as { fakeSpeech: FakeSpeech }).fakeSpeech.end(e), error);
+
 const microphoneRequests = (page: Page) => page.evaluate(() => (window as unknown as { microphoneRequests: number }).microphoneRequests);
 
 /** What Whisper would answer: a sentence, then a stock phrase the laptop must drop. */
@@ -59,6 +132,9 @@ async function createRecordingRound(page: Page) {
   for (const [i, name] of NAMES.entries()) await inputs.nth(i).fill(name);
   const recordSwitch = page.getByTestId("recording-switch");
   await expect(recordSwitch).toBeDisabled();
+  await expect(page.getByTestId("captions-notice")).toHaveText(
+    "Live captions use Google speech recognition in Chrome; audio is sent to Google and Cloudflare.",
+  );
   await expect(page.locator("form")).toContainText("Enter the club's access code first");
   const code = page.getByTestId("access-code");
   await expect(code).toHaveAttribute("type", "password");
@@ -88,6 +164,7 @@ test("with Record and transcribe off, no transcript code loads and the microphon
 
 test("records a speech from the fake microphone and shows its draft captions, labelled, filtered, and exported", async ({ page }) => {
   await countMicrophone(page);
+  await noSpeechRecognition(page);
   const seen = await fakeEndpoint(page, []);
   await createRecordingRound(page);
   // The code never reaches the screen or the log.
@@ -104,6 +181,10 @@ test("records a speech from the fake microphone and shows its draft captions, la
   await control(page, "Transcript").click();
   const panel = page.getByTestId("transcript");
   await expect(panel).toContainText("Automatic draft: it may contain errors.");
+  // During the speech: Whisper's captions as subtitles (no speech recognition in this browser), not the whole transcript.
+  await expect(page.getByTestId("captions")).toHaveAttribute("data-source", "whisper");
+  await expect(page.getByTestId("captions-speaker")).toHaveText("Sara");
+  await expect(page.getByTestId("transcript-items")).toHaveCount(0);
 
   await page.waitForTimeout(3_000); // three seconds of the fake microphone
   await endSpeech(page); // the end of a speech always cuts
@@ -137,6 +218,7 @@ test("records a speech from the fake microphone and shows its draft captions, la
 });
 
 test("a chunk whose request fails is a marked gap until its text arrives, and the round carries on", async ({ page }) => {
+  await noSpeechRecognition(page);
   const seen = await fakeEndpoint(page, [() => ({ status: 502, body: { error: "AI_FAILED" } }), () => ({ status: 200, body: answer("Second try.") })]);
   await createRecordingRound(page);
   await control(page, "Start speech").click();
@@ -152,9 +234,53 @@ test("a chunk whose request fails is a marked gap until its text arrives, and th
   await control(page, "Start speech").click();
   await expect(band(page)).toHaveAttribute("data-band", "protected");
 
-  // 5 s later it is sent again; its text replaces the gap.
+  // 5 s later it is sent again; once the speech ends, the whole transcript shows its text in place of the gap.
   await wait(page, 5_000);
+  await expect.poll(() => seen.length).toBe(2);
+  await endSpeech(page);
   await expect(page.getByTestId("transcript-text").first()).toHaveText(/Sara\s+Second try\./);
   await expect(page.getByTestId("transcript-gap")).toHaveCount(0);
-  expect(seen).toHaveLength(2);
+});
+
+test("with Chrome's speech recognition, the captions are its words, as subtitles; the transcript and its export stay Whisper's", async ({ page }) => {
+  await fakeSpeechRecognition(page);
+  await fakeEndpoint(page, []);
+  await createRecordingRound(page);
+  expect(await sessions(page)).toEqual([]);
+
+  await control(page, "Start speech").click();
+  await control(page, "Transcript").click();
+  await expect.poll(() => sessions(page)).toEqual([{ lang: "en-US", continuous: true, interimResults: true, started: true }]);
+  const captions = page.getByTestId("captions");
+  await expect(captions).toHaveAttribute("data-source", "browser");
+  await expect(page.getByTestId("captions-speaker")).toHaveText("Sara");
+
+  // Interim words as they come, replaced by the final text.
+  await hear(page, "Ladies and gent", false);
+  await expect(page.getByTestId("captions-interim")).toHaveText("Ladies and gent");
+  await hear(page, "Ladies and gentlemen, tonight we propose.", true);
+  await expect(page.getByTestId("captions-final")).toHaveText("Ladies and gentlemen, tonight we propose.");
+  await expect(page.getByTestId("captions-interim")).toHaveCount(0);
+  await expect(page.getByTestId("transcript-items")).toHaveCount(0);
+
+  // It stops by itself after a silence: started again at once, with no message.
+  await endSession(page, "no-speech");
+  await wait(page, 100);
+  await expect.poll(async () => (await sessions(page)).length).toBe(2);
+  await expect(page.getByTestId("transcript")).not.toContainText("keep failing");
+  await hear(page, "Our first argument", true);
+  await expect(page.getByTestId("captions-final")).toHaveText("Ladies and gentlemen, tonight we propose. Our first argument");
+
+  await page.waitForTimeout(3_000); // the fake microphone, for Whisper
+  await endSpeech(page);
+  // Between speeches: Whisper's transcript only.
+  await expect(captions).toHaveCount(0);
+  await expect(page.getByTestId("transcript-text")).toHaveText([/Sara\s+Good evening everyone\./]);
+  await expect(page.getByTestId("transcript")).not.toContainText("Ladies and gentlemen");
+  const download = page.waitForEvent("download");
+  await page.getByTestId("transcript-export").click();
+  const file = readFileSync((await (await download).path())!, "utf8");
+  expect(file).toContain("Sara: Good evening everyone.");
+  expect(file).not.toContain("Ladies and gentlemen");
+  expect(file).not.toContain("first argument");
 });

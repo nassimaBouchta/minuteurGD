@@ -863,6 +863,18 @@ Whisper sometimes writes text nobody said, mostly over silence or at the end of 
 - When the laptop is offline, its access code is refused, or the daily quota is used up, the panel says so in one line. Recording carries on.
 - Expected delay, from the spike: text appears a median 6–8 s after the words are said, at worst 19–24 s, and up to 20 s more behind a late chunk.
 
+### Lab experiment: live captions from Chrome’s speech recognition
+
+**An experiment for the transcripts lab only** (branch `transcripts-v1`, Worker `minuteur-gd-lab`), decided by the owner on 2026-12-24 after the lab’s first test, to bring the captions’ delay down from Whisper’s 6–8 s to about a second. It is not part of the feature as specified above until the owner decides, after the lab’s tests. It departs from this section on three points, on purpose: the captions are not the transcript’s text (two recognitions instead of “each speech is transcribed once”), the room’s audio also goes to Google, whose speech service has no zero-retention promise like Cloudflare’s, and these captions need the network.
+
+- **Captions only.** While Record and transcribe is on and the browser has speech recognition (the Web Speech API, `webkitSpeechRecognition` in Chrome), the captions come from it: continuous, with interim results, in the round’s language (`fr-FR`, `en-US`, and `ar-SA` for Modern Standard Arabic). It runs only while a speech runs, as recording does: not while paused, nor between speeches.
+- **The saved transcript does not change.** It is still made of the Whisper chunks, and it alone makes the full transcript and the export. The browser’s words are never saved, never shown between speeches and never exported, and the two are never mixed in one display.
+- **Interim words** show as they come, and the final text replaces them.
+- **It restarts by itself.** Chrome’s recognition stops after a silence or a network error; it is started again at once, without a message. Only when it keeps failing (three starts in a row that end in an error, or within 1 s, without a word) does the panel say so in one line, and Whisper’s captions stand in until words come again; it keeps trying, less and less often (up to every 30 s). A refused permission or an unsupported language stops it until the next speech.
+- **Where the browser has no speech recognition**, the captions are Whisper’s, as above.
+- **Subtitles.** During a speech (paused or not), the Transcript panel shows only the last two lines of the captions, centred, in large type readable from 10 m, `on-ink` on `ink`, with the speaker’s name as a small label above (the asker during question time, which starts a new caption). New words push the old ones out; nothing scrolls. This replaces the scrolling captions above, from whichever source. The full Whisper transcript, with Export (.txt), shows only between speeches and after the round.
+- **Said before it is turned on.** A line under the Record and transcribe switch says, in the round’s language: “Live captions use Google speech recognition in Chrome; audio is sent to Google and Cloudflare.”
+
 ### The round’s transcript
 
 - The transcript is the chunks’ text joined in order, speech by speech, with the overlap removed and the made-up phrases filtered, each passage labelled with its speaker (or the asker during question time), with the POI markers from the log. A chunk whose text never came back (its audio deleted after the debate ended or when recording was turned off) is marked as a gap, so a reader knows something is missing.

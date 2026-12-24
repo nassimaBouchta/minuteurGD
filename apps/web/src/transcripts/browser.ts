@@ -9,6 +9,7 @@ import { Downsampler } from "./audio.ts";
 import type { MicError, Microphone, MicrophoneCallbacks, StoredChunk, TranscribeAnswer, TranscribeRequest, TranscriptStore, WakeLockPort } from "./controller.ts";
 import type { Segment } from "./phrases.ts";
 import { TRANSCRIPTS_DB } from "./forget.ts";
+import type { Recognition } from "./liveCaptions.ts";
 
 // ── The microphone ────────────────────────────────────────────────────────────
 
@@ -252,3 +253,10 @@ export function browserWakeLock(): WakeLockPort {
 }
 
 export { loadAccessCode };
+
+/** The browser's speech recognition (Chrome's sends the audio to Google), or null where there is none. */
+export function browserRecognition(): (() => Recognition) | null {
+  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  const Recognizer = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return Recognizer === undefined ? null : () => new Recognizer();
+}

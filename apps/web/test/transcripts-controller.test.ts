@@ -17,46 +17,7 @@ import type {
 import { buildTranscript } from "../src/transcripts/transcript.ts";
 import { hasRecorded } from "../src/transcripts/useTranscripts.ts";
 import { blocks, join, quiet, voice } from "./audio-fixtures.ts";
-import { Driver, T0, testConfig } from "./round-fixtures.ts";
-
-/** A round the controller follows, as it follows the round host. */
-class Round extends Driver {
-  private readonly listeners = new Set<() => void>();
-  getSnapshot = () => ({ authority: this.authority });
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-  override send(command: Command, at: number): void {
-    super.send(command, at);
-    this.listeners?.forEach((listener) => listener());
-  }
-}
-
-class Clock {
-  now = T0;
-  private timers: { at: number; fn: () => void; id: number }[] = [];
-  private nextId = 0;
-  setTimer = (delayMs: number, fn: () => void) => {
-    const id = this.nextId++;
-    this.timers.push({ at: this.now + delayMs, fn, id });
-    return () => {
-      this.timers = this.timers.filter((t) => t.id !== id);
-    };
-  };
-  /** Moves time forward, firing every timer that falls due on the way. */
-  advance(ms: number) {
-    const target = this.now + ms;
-    for (;;) {
-      const due = this.timers.filter((t) => t.at <= target).sort((a, b) => a.at - b.at || a.id - b.id)[0];
-      if (due === undefined) break;
-      this.timers = this.timers.filter((t) => t !== due);
-      this.now = due.at;
-      due.fn();
-    }
-    this.now = target;
-  }
-}
+import { Clock, Round, T0, testConfig } from "./round-fixtures.ts";
 
 class Mic {
   opened = 0;

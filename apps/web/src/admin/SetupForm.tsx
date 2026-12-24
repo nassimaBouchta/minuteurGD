@@ -261,6 +261,9 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
               <span className="text-sm">{t.recording.hint}</span>
             </span>
           </label>
+          <p className="max-w-xl text-sm" data-testid="captions-notice">
+            {t.recording.captionsNotice}
+          </p>
           {recording.reason !== null && <Reason>{t.recording[recording.reason]}</Reason>}
           {recording.checked && !wakeLockSupported() && <Reason>{t.recording.noWakeLock}</Reason>}
         </div>

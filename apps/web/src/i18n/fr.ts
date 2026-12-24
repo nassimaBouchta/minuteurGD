@@ -126,6 +126,7 @@ export const fr: Messages = {
     code: "Code d'accès du club",
     codeHint: "Gardé sur cet ordinateur uniquement. Jamais affiché, jamais enregistré avec le débat.",
     noWakeLock: "Ce navigateur ne peut pas empêcher la mise en veille : si l'ordinateur se met en veille, l'enregistrement s'arrête.",
+    captionsNotice: "Les sous-titres en direct utilisent la reconnaissance vocale de Google dans Chrome ; l'audio est envoyé à Google et à Cloudflare.",
     capturing: "Enregistrement",
     on: "Enregistrement activé",
     failed: "Échec de l'enregistrement",
@@ -139,6 +140,7 @@ export const fr: Messages = {
     empty: "Le texte apparaît ici quelques secondes après les paroles.",
     pending: "La suite arrive",
     loading: "Chargement de la transcription",
+    captionsFailing: "Les sous-titres en direct de Chrome échouent à répétition : ils viennent pour l'instant de la transcription, avec quelques secondes de retard.",
     gap: { late: "Pas encore transcrit", lost: "Non transcrit" },
     poi: {
       requested: "{name} demande un point d'information",
