@@ -1,24 +1,29 @@
 // The Transcript panel (SPEC.md "Captions", "The round's transcript" and the
 // lab's experiment with Chrome's speech recognition): in the panel slot,
-// after the POIs. During a speech it shows captions as subtitles, the last two
-// lines in large type under the speaker's name: from the browser's speech
-// recognition where it works, otherwise Whisper's text. The two never mix, and
-// only Whisper's text makes the transcript. Between speeches and after the
-// round it shows the whole transcript so far, with Export. Every line is
-// marked as an automatic draft, and any failure is one line here, never in
-// the round.
+// after the POIs. During a speech it shows the captions of the last 15 s, in
+// a size that fits the panel, each speaker's text under their name: from the
+// browser's speech recognition where it works, otherwise Whisper's text. The
+// two never mix, and only Whisper's text makes the transcript. Between
+// speeches and after the round it shows the whole transcript so far, with
+// Export. Every line is marked as an automatic draft, and any failure is one
+// line here, never in the round.
+import { cancelledVersions } from "@debate-timer/core";
 import type { DebateConfig, RoundEvent } from "@debate-timer/core";
-import { memo, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { RefObject } from "react";
 import { Name } from "../components/Name.tsx";
 import { Button, Reason } from "../components/ui.tsx";
 import { formatTimeOfDay } from "../format.ts";
 import { fill, fillText, useT } from "../i18n/index.tsx";
 import type { Messages, SlotId } from "../i18n/index.tsx";
 import { speakerName } from "../live/view.ts";
+import { CAPTION_LINE_HEIGHT, captionBlocks, captionFontBounds, captionFontSize } from "./captionView.ts";
+import { runningStart } from "./controller.ts";
+import type { TranscriptChunk } from "./transcript.ts";
 import type { TranscriptController, TranscriptSnapshot } from "./controller.ts";
 import { transcriptFileName, transcriptText } from "./exportText.ts";
 import type { CaptionController, CaptionSnapshot } from "./liveCaptions.ts";
-import { buildTranscript, latestCaption, neuronsUsed } from "./transcript.ts";
+import { buildTranscript, neuronsUsed, whisperCaptionParts } from "./transcript.ts";
 import type { TranscriptItem } from "./transcript.ts";
 
 /** What the panel says about recording and transcription right now, one line each. */
@@ -101,7 +106,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   };
 
   return (
-    <section ref={ref} className="flex flex-col gap-3 p-4" data-testid="transcript">
+    // During a speech the panel is exactly the slot's height: the captions take what the rest leaves.
+    <section ref={ref} className={`flex flex-col gap-3 p-4${speaking ? " h-full" : ""}`} data-testid="transcript">
       {/* One row, like the other panels' headings: the slot always keeps it whole. */}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-bold">{t.transcript.title}</h2>
@@ -109,7 +115,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           {t.controls.closePanel}
         </Button>
       </div>
-      {speech !== null && <Captions slotId={speech} config={config} live={live} items={transcript.items} name={name} t={t} />}
+      {speech !== null && <Captions slotId={speech} config={config} log={log} chunks={snapshot.chunks} live={live} name={name} t={t} />}
       <p className="text-sm font-semibold" data-testid="transcript-draft">
         {t.transcript.draft}
       </p>
@@ -153,48 +159,153 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   );
 });
 
+/** The time, every quarter of a second: captions leave the window as they pass it. */
+function useClock(everyMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(id);
+  }, [everyMs]);
+  return now;
+}
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+type DivRef = RefObject<HTMLDivElement | null>;
+
 /**
- * Subtitles: the speaker's name, small, above the last two lines of what is
- * being said, centred in large type, light on dark. New words push the old
- * ones out of the top; nothing scrolls.
+ * Sizes the captions so that a window of text at a normal pace fits the box,
+ * smaller only while there is more text than that, never under the smallest
+ * readable size; past that, the box shows the newest lines and the oldest
+ * leave by the top. New lines slide up.
+ */
+function useCaptionFit(boxRef: DivRef, contentRef: DivRef, text: string) {
+  const last = useRef<{ size: number; height: number } | null>(null);
+  const fit = useRef<() => { size: number; height: number } | null>(() => null);
+  fit.current = () => {
+    const box = boxRef.current;
+    const content = contentRef.current;
+    if (box === null || content === null) return null;
+    const style = getComputedStyle(box);
+    const width = box.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+    const height = box.clientHeight - parseFloat(style.paddingBlockStart) - parseFloat(style.paddingBlockEnd);
+    const bounds = captionFontBounds(window.innerHeight);
+    const fits = (size: number) => {
+      box.style.fontSize = `${size}px`;
+      return content.offsetHeight <= height + 1;
+    };
+    let size = captionFontSize({ width, height }, bounds);
+    if (!fits(size)) {
+      let lo = Math.floor(bounds.min);
+      let hi = size;
+      if (fits(lo)) {
+        while (hi - lo > 1) {
+          const mid = Math.floor((lo + hi) / 2);
+          if (fits(mid)) lo = mid;
+          else hi = mid;
+        }
+      }
+      size = lo;
+      fits(size);
+    }
+    box.toggleAttribute("data-overflow", content.offsetHeight > height + 1);
+    return { size, height: content.offsetHeight };
+  };
+
+  // New text: fit, then slide the lines up by what was added at the bottom.
+  useLayoutEffect(() => {
+    const before = last.current;
+    const after = fit.current();
+    last.current = after;
+    const content = contentRef.current;
+    if (before === null || after === null || content === null || reducedMotion()) return;
+    const added = after.height - before.height;
+    if (after.size === before.size && added > 0 && typeof content.animate === "function") {
+      content.animate([{ transform: `translateY(${added}px)` }, { transform: "translateY(0)" }], { duration: 300, easing: "ease-out" });
+    }
+  }, [text, contentRef]);
+
+  // A new size of panel: fit again.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (box === null || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      last.current = fit.current();
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [boxRef]);
+}
+
+/**
+ * The live captions during a speech, as subtitles: all the text recognised
+ * in the last CAPTION_WINDOW_MS, centred, light on dark, each speaker's text
+ * under their name, the newest sentence in full colour and the older text
+ * slightly faded. From the browser's recognition where it works, otherwise
+ * Whisper's text, timed by when it came back.
  */
 function Captions({
   slotId,
   config,
+  log,
+  chunks,
   live,
-  items,
   name,
   t,
 }: {
   slotId: string;
   config: DebateConfig;
+  log: readonly RoundEvent[];
+  chunks: readonly TranscriptChunk[];
   live: CaptionSnapshot | null;
-  items: readonly TranscriptItem[];
   name: (id: string) => string;
   t: Messages;
 }) {
+  const now = useClock(250);
   const source = live?.source ?? "whisper";
-  const browser = source === "browser" ? live?.caption ?? null : null;
-  const whisper = source === "whisper" ? latestCaption(items, slotId) : null;
-  const speakerId = browser?.speakerId ?? whisper?.speakerId ?? config.speeches.find((s) => s.id === slotId)?.speakerId ?? slotId;
-  const text = browser?.text ?? whisper?.text ?? "";
-  const interim = browser?.interim ?? "";
+  const speech = useMemo(() => runningStart(log, slotId, cancelledVersions(log)), [log, slotId]);
+  const whisper = useMemo(
+    () => (source === "whisper" && speech !== null ? whisperCaptionParts(log, config, chunks, speech) : []),
+    [source, log, config, chunks, speech],
+  );
+  const own = source === "browser" && live !== null && live.speech === speech;
+  const blocks = captionBlocks(own ? live.parts : whisper, own ? live.interim : null, now);
+  const text = blocks.map((b) => `${b.speakerId}:${b.segments.map((s) => (s.fresh ? "*" : "") + s.text).join("")}`).join("|");
+  const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useCaptionFit(box, content, text);
+  const speaker = config.speeches.find((s) => s.id === slotId)?.speakerId ?? slotId;
+
   return (
-    <div className="live-captions" data-testid="captions" data-source={source}>
-      <p className="live-captions-who" data-testid="captions-speaker">
-        <Name>{name(speakerId)}</Name>
-      </p>
-      <p className="live-captions-text" dir="auto" data-testid="captions-text">
-        <span>
-          <span data-testid="captions-final">{text}</span>
-          {interim !== "" && (
-            <span className="live-captions-interim" data-testid="captions-interim">
-              {(text === "" ? "" : " ") + interim}
-            </span>
-          )}
-        </span>
-      </p>
-      {source === "whisper" && text === "" && <p className="live-captions-hint">{t.transcript.empty}</p>}
+    <div ref={box} className="live-captions" data-testid="captions" data-source={source} style={{ lineHeight: CAPTION_LINE_HEIGHT }}>
+      <div ref={content} className="live-captions-content">
+        {blocks.map((block) => (
+          <div key={block.key} className="live-captions-block" data-testid="captions-block" data-speaker={block.speakerId}>
+            <p className="live-captions-who" data-testid="captions-speaker">
+              <Name>{name(block.speakerId)}</Name>
+            </p>
+            <p dir="auto" className="live-captions-text">
+              {block.segments.map((segment, i) => (
+                <span
+                  key={i}
+                  data-testid="captions-text"
+                  data-fresh={segment.fresh ? "" : undefined}
+                  className={segment.fresh ? undefined : "live-captions-old"}
+                >
+                  {segment.text}
+                </span>
+              ))}
+            </p>
+          </div>
+        ))}
+        {/* Before any words, and in a silence: the speaker's name stays. */}
+        {blocks.length === 0 && (
+          <p className="live-captions-who" data-testid="captions-speaker">
+            <Name>{name(speaker)}</Name>
+          </p>
+        )}
+        {blocks.length === 0 && source === "whisper" && <p className="live-captions-hint">{t.transcript.empty}</p>}
+      </div>
     </div>
   );
 }

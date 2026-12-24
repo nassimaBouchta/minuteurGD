@@ -518,6 +518,7 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
         chunk.segments = filterMadeUp(answer.segments, language);
         chunk.neurons = answer.neurons;
         chunk.status = "done";
+        chunk.doneAt = deps.now();
         chunk.late = false;
         // Audio is kept only until its text comes back.
         dropAudio(id);

@@ -77,7 +77,7 @@ const MESSAGES: Record<keyof typeof LONG_NAMES, Messages> = { fr, ar };
 
 /** French in individual mode; Arabic in interactive mode, which adds the pools and a five-character clock (17:00). */
 const MODES = { fr: "individual", ar: "interactive" } as const;
-/** What the speech recognition hears in the recording test: more than two lines, so the subtitles show only the last two. */
+/** What the speech recognition hears in the recording test: a long passage, which the captions fit or, at the smallest size, cut at the top. */
 const PASSAGES = {
   fr: "Mesdames et messieurs, ce soir nous défendons cette motion parce qu'elle protège les plus faibles, renforce la démocratie locale et donne enfin la parole à celles et ceux qu'on n'entend jamais dans nos conseils municipaux.",
   ar: "سيداتي وسادتي، ندافع الليلة عن هذا المقترح لأنه يحمي الأضعف ويعزز الديمقراطية المحلية ويمنح الكلمة أخيرًا لمن لا نسمع أصواتهم أبدًا في مجالسنا البلدية وفي مؤسساتنا العامة.",
@@ -270,7 +270,7 @@ for (const size of SIZES) {
         await expect(page.getByTestId("recording")).toHaveText(t.recording.capturing);
         await controls.getByRole("button", { name: t.controls.transcript, exact: true }).click();
         await expect(page.getByTestId("transcript")).toContainText(t.transcript.draft);
-        await expect(page.getByTestId("captions-final")).toHaveText(PASSAGES[language]);
+        await expect(page.getByTestId("captions")).toContainText(PASSAGES[language]);
         await shot("2-capturing-transcript");
 
         // A popup above the open Transcript panel, in the question band.

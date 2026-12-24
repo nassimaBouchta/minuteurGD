@@ -37,6 +37,15 @@ export interface TranscriptChunk {
   segments?: readonly Segment[];
   /** Once done: what its transcription cost. */
   neurons?: number;
+  /** When its text came back: the captions show it from then on. */
+  doneAt?: number;
+}
+
+/** A stretch of caption text: who said it, and when it was recognised. */
+export interface CaptionPart {
+  at: number;
+  speakerId: string;
+  text: string;
 }
 
 export type PoiMark = "requested" | "accepted" | "declined" | "later" | "withdrawn";
@@ -222,25 +231,36 @@ export function neuronsUsed(chunks: readonly TranscriptChunk[]): number {
   return chunks.reduce((sum, chunk) => sum + (chunk.neurons ?? 0), 0);
 }
 
-/** Whisper's caption for the running speech: its latest text, by one speaker, from the transcript. */
-export function latestCaption(items: readonly TranscriptItem[], slotId: string): { speakerId: string; text: string } | null {
-  let head = -1;
-  for (let i = items.length - 1; i >= 0; i--) {
-    if (items[i]?.kind === "speech") {
-      head = i;
-      break;
+/**
+ * Whisper's captions for a speech, where the browser's cannot be used: each
+ * transcribed chunk's words, labelled as in the transcript (the asker during
+ * question time), timed by when their text came back. In order, and only up
+ * to a chunk still on its way, as in the transcript.
+ */
+export function whisperCaptionParts(
+  log: readonly RoundEvent[],
+  config: DebateConfig,
+  chunks: readonly TranscriptChunk[],
+  speechVersion: number,
+): CaptionPart[] {
+  const speech = speechesOf(log).find((s) => s.version === speechVersion);
+  if (speech === undefined) return [];
+  const speaker = config.speeches.find((s) => s.id === speech.slotId)?.speakerId ?? speech.slotId;
+  const own = chunks.filter((c) => c.speech === speechVersion).sort((a, b) => a.seq - b.seq);
+  const parts: CaptionPart[] = [];
+  for (const [i, chunk] of own.entries()) {
+    if (chunk.status === "waiting" && !chunk.late) break;
+    if (chunk.status !== "done") continue;
+    const at = chunk.doneAt ?? chunk.cutAt;
+    const words = keptWords(chunk, own[i - 1]?.seq === chunk.seq - 1 ? own[i - 1] : undefined, own[i + 1]?.seq === chunk.seq + 1 ? own[i + 1] : undefined);
+    for (const word of words) {
+      const said = chunkTime(chunk, word.mid);
+      const speakerId = speech.questions.find((q) => said >= q.from && said < q.to)?.askerId ?? speaker;
+      const last = parts[parts.length - 1];
+      const text = /^\s/.test(word.text) ? word.text : ` ${word.text}`;
+      if (last !== undefined && last.speakerId === speakerId && last.at === at) last.text += text;
+      else parts.push({ at, speakerId, text });
     }
   }
-  const heading = items[head];
-  if (heading?.kind !== "speech" || heading.slotId !== slotId) return null; // nothing transcribed yet in this speech
-  let speakerId: string | null = null;
-  const parts: string[] = [];
-  for (let i = items.length - 1; i > head; i--) {
-    const item = items[i];
-    if (item?.kind !== "text") continue; // POI markers and gaps are for the transcript
-    if (speakerId === null) speakerId = item.speakerId;
-    else if (item.speakerId !== speakerId) break;
-    parts.unshift(item.text);
-  }
-  return speakerId === null ? null : { speakerId, text: parts.join(" ") };
+  return parts.map((part) => ({ ...part, text: part.text.replace(/\s+/g, " ").trim() })).filter((part) => part.text !== "");
 }

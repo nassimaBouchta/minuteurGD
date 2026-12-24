@@ -5,8 +5,16 @@ import type { Command, DebateConfig, Language } from "@debate-timer/core";
 import { describe, expect, it } from "vitest";
 import { createLiveCaptions, FAILURES_BEFORE_FALLBACK, MIN_SESSION_MS, RECOGNITION_LANG } from "../src/transcripts/liveCaptions.ts";
 import type { Recognition, RecognitionEvent, RecognitionResult } from "../src/transcripts/liveCaptions.ts";
-import { latestCaption } from "../src/transcripts/transcript.ts";
-import type { TranscriptItem } from "../src/transcripts/transcript.ts";
+import {
+  CAPTION_MIN_PX,
+  CAPTION_WINDOW_MS,
+  captionBlocks,
+  captionFontBounds,
+  captionFontSize,
+  lastSentenceStart,
+} from "../src/transcripts/captionView.ts";
+import { whisperCaptionParts } from "../src/transcripts/transcript.ts";
+import type { CaptionPart, TranscriptChunk } from "../src/transcripts/transcript.ts";
 import { Clock, Round, testConfig } from "./round-fixtures.ts";
 
 /** One recognition session, as Chrome runs it. */
@@ -78,6 +86,8 @@ function setup(options: { config?: DebateConfig; supported?: boolean } = {}) {
 }
 
 const start = (t: ReturnType<typeof setup>, slotId = "prop-1st") => t.send({ type: "START_SPEECH", slotId });
+/** The phrases' text, oldest first. */
+const texts = (t: ReturnType<typeof setup>) => t.snapshot().parts.map((p) => p.text);
 
 describe("live captions from the browser's speech recognition", () => {
   it("run during a speech, in the round's language, with continuous and interim results", () => {
@@ -91,27 +101,31 @@ describe("live captions from the browser's speech recognition", () => {
     }
   });
 
-  it("show interim words as they come, replaced by the final text", () => {
+  it("show interim words as they come, replaced by the final text, each phrase timed by when it was recognised", () => {
     const t = setup();
     start(t);
     t.current().hear("good eve");
-    expect(t.snapshot().caption).toMatchObject({ speakerId: "prop-1", text: "", interim: "good eve" });
+    expect(t.snapshot().interim).toEqual({ at: t.clock.now, speakerId: "prop-1", text: "good eve" });
+    expect(t.snapshot().parts).toEqual([]);
+    t.clock.advance(1_500);
     t.current().hear("good evening everyone", true);
-    expect(t.snapshot().caption).toMatchObject({ text: "good evening everyone", interim: "" });
+    expect(t.snapshot().parts).toEqual([{ at: t.clock.now, speakerId: "prop-1", text: "good evening everyone" }]);
+    expect(t.snapshot().interim).toBeNull();
     t.current().hear(" tonight we");
-    expect(t.snapshot().caption).toMatchObject({ text: "good evening everyone", interim: "tonight we" });
+    expect(t.snapshot().interim?.text).toBe("tonight we");
+    t.clock.advance(2_000);
     t.current().hear(" tonight we propose", true);
-    expect(t.snapshot().caption).toMatchObject({ text: "good evening everyone tonight we propose", interim: "" });
+    expect(texts(t)).toEqual(["good evening everyone", "tonight we propose"]);
+    expect(t.snapshot().parts[1]?.at).toBe(t.clock.now);
   });
 
-  it("keep only the end of a long speech", () => {
+  it("let go of the phrases older than the window", () => {
     const t = setup();
     start(t);
-    for (let i = 0; i < 100; i++) t.current().hear(`word${i}`, true);
-    const text = t.snapshot().caption?.text ?? "";
-    expect(text.length).toBeLessThanOrEqual(300);
-    expect(text.endsWith("word99")).toBe(true);
-    expect(text.split(" ")[0]).toMatch(/^word\d+$/);
+    t.current().hear("first", true);
+    t.clock.advance(CAPTION_WINDOW_MS);
+    t.current().hear("second", true);
+    expect(texts(t)).toEqual(["second"]);
   });
 
   it("restart by themselves after a silence or a network error, without a message", () => {
@@ -127,7 +141,7 @@ describe("live captions from the browser's speech recognition", () => {
     expect(t.sessions).toHaveLength(3);
     // The words already said stay; the new session adds to them.
     t.current().hear("again", true);
-    expect(t.snapshot().caption?.text).toBe("hello again");
+    expect(texts(t)).toEqual(["hello", "again"]);
     expect(t.snapshot()).toMatchObject({ source: "browser", failing: false });
   });
 
@@ -147,7 +161,7 @@ describe("live captions from the browser's speech recognition", () => {
     expect(t.sessions.length).toBeGreaterThan(tried);
     t.current().hear("back", true);
     expect(t.snapshot()).toMatchObject({ source: "browser", failing: false });
-    expect(t.snapshot().caption?.text).toBe("back");
+    expect(texts(t)).toEqual(["back"]);
   });
 
   it("never restart in a tight loop: a session that ends at once without a word counts as a failure", () => {
@@ -190,7 +204,7 @@ describe("live captions from the browser's speech recognition", () => {
     expect(t.snapshot()).toMatchObject({ source: "browser", failing: false });
   });
 
-  it("stop while paused and between speeches, a pause keeping the last caption, and each speech starting afresh", () => {
+  it("stop while paused and between speeches, a pause keeping the phrases, and each speech starting afresh", () => {
     const t = setup();
     start(t);
     t.current().hear("first words", true);
@@ -200,7 +214,7 @@ describe("live captions from the browser's speech recognition", () => {
     t.current().end();
     t.clock.advance(60_000);
     expect(t.sessions).toHaveLength(1);
-    expect(t.snapshot().caption?.text).toBe("first words first words and more");
+    expect(texts(t)).toEqual(["first words", "first words and more"]);
 
     t.send({ type: "RESUME" });
     expect(t.sessions).toHaveLength(2);
@@ -209,9 +223,9 @@ describe("live captions from the browser's speech recognition", () => {
     t.current().end();
     start(t, "opp-1st");
     expect(t.sessions).toHaveLength(3);
-    expect(t.snapshot().caption).toBeNull();
+    expect(t.snapshot().parts).toEqual([]);
     t.current().hear("bonsoir", true);
-    expect(t.snapshot().caption).toMatchObject({ speakerId: "opp-1", text: "bonsoir" });
+    expect(t.snapshot().parts).toEqual([expect.objectContaining({ speakerId: "opp-1", text: "bonsoir" })]);
   });
 
   it("a late result from an earlier speech is dropped", () => {
@@ -221,24 +235,27 @@ describe("live captions from the browser's speech recognition", () => {
     t.send({ type: "END_SPEECH", slotId: "prop-1st" });
     start(t, "opp-1st");
     first.hear("too late", true);
-    expect(t.snapshot().caption).toBeNull();
+    expect(t.snapshot().parts).toEqual([]);
   });
 
-  it("label the asker during question time, as a new caption", () => {
+  it("label the asker during question time", () => {
     const t = setup();
     start(t);
-    t.current().hear("my first point", true);
     t.clock.advance(70_000); // past the opening protected time
+    t.current().hear("my first point", true);
     t.send({ type: "REQUEST_POI", askerId: "opp-2" });
     t.send({ type: "ACCEPT_POI", askerId: "opp-2" });
     t.current().hear("is that true", true);
-    expect(t.snapshot().caption).toMatchObject({ speakerId: "opp-2", text: "is that true" });
+    expect(t.snapshot().parts.map((p) => [p.speakerId, p.text])).toEqual([
+      ["prop-1", "my first point"],
+      ["opp-2", "is that true"],
+    ]);
   });
 
   it("are not used without speech recognition in the browser, nor with Record and transcribe off", () => {
     const unsupported = setup({ supported: false });
     start(unsupported);
-    expect(unsupported.snapshot()).toEqual({ source: "whisper", caption: null, failing: false });
+    expect(unsupported.snapshot()).toEqual({ source: "whisper", speech: unsupported.round.speech, parts: [], interim: null, failing: false });
 
     const off = setup({ config: testConfig(false) });
     start(off);
@@ -269,23 +286,92 @@ describe("live captions from the browser's speech recognition", () => {
   });
 });
 
-describe("Whisper's captions, where the browser's cannot be used", () => {
-  const items: TranscriptItem[] = [
-    { kind: "speech", key: "s1", slotId: "prop-1st", speakerId: "prop-1" },
-    { kind: "text", key: "t1", speakerId: "prop-1", text: "Good evening." },
-    { kind: "poi", key: "p1", askerId: "opp-2", mark: "requested" },
-    { kind: "text", key: "t2", speakerId: "prop-1", text: "We propose." },
-  ];
+describe("what the captions show", () => {
+  const part = (at: number, text: string, speakerId = "prop-1"): CaptionPart => ({ at, speakerId, text });
 
-  it("show the running speech's latest text by one speaker, without POI markers", () => {
-    expect(latestCaption(items, "prop-1st")).toEqual({ speakerId: "prop-1", text: "Good evening. We propose." });
-    const question: TranscriptItem[] = [...items, { kind: "text", key: "t3", speakerId: "opp-2", text: "Really?" }];
-    expect(latestCaption(question, "prop-1st")).toEqual({ speakerId: "opp-2", text: "Really?" });
+  it("all the text recognised in the last 15 s, the older text dropping off as it passes them", () => {
+    const parts = [part(0, "Good evening."), part(5_000, "We propose"), part(9_000, "tonight.")];
+    const shown = (now: number) => captionBlocks(parts, null, now).flatMap((b) => b.segments.map((s) => s.text));
+    expect(shown(10_000)).toEqual(["Good evening.", " We propose", " tonight."]);
+    expect(shown(CAPTION_WINDOW_MS - 1)).toEqual(["Good evening.", " We propose", " tonight."]);
+    expect(shown(CAPTION_WINDOW_MS)).toEqual(["We propose", " tonight."]);
+    expect(shown(9_000 + CAPTION_WINDOW_MS)).toEqual([]);
   });
 
-  it("show nothing before the running speech has any text", () => {
-    expect(latestCaption(items, "opp-1st")).toBeNull();
-    expect(latestCaption([], "prop-1st")).toBeNull();
+  it("the newest sentence in full colour, older text faded", () => {
+    const fresh = (parts: CaptionPart[], interim: CaptionPart | null = null) =>
+      captionBlocks(parts, interim, 1_000).flatMap((b) => b.segments.map((s) => [s.text, s.fresh]));
+    // Words being said are the newest sentence.
+    expect(fresh([part(0, "good evening")], part(500, "we propose"))).toEqual([
+      ["good evening", false],
+      [" we propose", true],
+    ]);
+    // Otherwise the last phrase, from its last sentence end.
+    expect(fresh([part(0, "Hello."), part(500, "We agree. But not here.")])).toEqual([
+      ["Hello.", false],
+      [" We agree. ", false],
+      ["But not here.", true],
+    ]);
+    expect(fresh([part(0, "هل هذا صحيح؟ نعم")])).toEqual([
+      ["هل هذا صحيح؟ ", false],
+      ["نعم", true],
+    ]);
+    expect(lastSentenceStart("No end here")).toBe(0);
+    expect(lastSentenceStart("Ends here.")).toBe(0);
+  });
+
+  it("each speaker's text under their name", () => {
+    const blocks = captionBlocks([part(0, "my point"), part(100, "is that true", "opp-2"), part(200, "yes it is")], null, 1_000);
+    expect(blocks.map((b) => [b.speakerId, b.segments.map((s) => s.text).join("")])).toEqual([
+      ["prop-1", "my point"],
+      ["opp-2", "is that true"],
+      ["prop-1", "yes it is"],
+    ]);
+  });
+
+  it("a size that lets 15 s of text at a normal pace fit, never under the size readable from 10 m", () => {
+    expect(captionFontBounds(1080)).toEqual({ min: 43.2, max: 97.2 });
+    expect(captionFontBounds(384).min).toBe(CAPTION_MIN_PX);
+    // A 1080p projector's panel: well above the smallest size.
+    const projector = captionFontSize({ width: 640, height: 600 }, captionFontBounds(1080));
+    expect(projector).toBeGreaterThan(43);
+    expect(projector).toBeLessThan(60);
+    // A bigger box gets bigger text; a tiny one never goes under the smallest.
+    expect(captionFontSize({ width: 1280, height: 1200 }, captionFontBounds(1080))).toBeGreaterThan(projector);
+    expect(captionFontSize({ width: 200, height: 100 }, captionFontBounds(1080))).toBe(43);
   });
 });
 
+describe("Whisper's captions, where the browser's cannot be used", () => {
+  const round = new Round(testConfig(true));
+  round.send({ type: "START_SPEECH", slotId: "prop-1st" }, 1_000_000);
+  const speech = round.speech;
+  const chunk = (seq: number, status: TranscriptChunk["status"], text: string, doneAt?: number): TranscriptChunk => ({
+    id: `${speech}-${seq}`,
+    speech,
+    slotId: "prop-1st",
+    seq,
+    pieces: [{ offset: 0, at: 1_000_000 + seq * 10_000, length: 10 }],
+    duration: 10,
+    overlapS: 0,
+    cutAt: 1_000_000 + seq * 10_000 + 10_000,
+    status,
+    late: false,
+    segments: [{ text, start: 0, end: 1, words: text.split(" ").map((w, i) => ({ word: ` ${w}`, start: i * 0.3, end: i * 0.3 + 0.2 })) }],
+    ...(doneAt === undefined ? {} : { doneAt }),
+  });
+
+  it("are each chunk's words, timed by when its text came back", () => {
+    const parts = whisperCaptionParts(round.log, round.config, [chunk(0, "done", "Good evening.", 1_014_000), chunk(1, "done", "We propose.", 1_025_000)], speech);
+    expect(parts).toEqual([
+      { at: 1_014_000, speakerId: "prop-1", text: "Good evening." },
+      { at: 1_025_000, speakerId: "prop-1", text: "We propose." },
+    ]);
+  });
+
+  it("stop at a chunk still on its way, and are only the speech's own", () => {
+    const parts = whisperCaptionParts(round.log, round.config, [chunk(0, "done", "One.", 1), chunk(1, "waiting", "Two."), chunk(2, "done", "Three.", 3)], speech);
+    expect(parts.map((p) => p.text)).toEqual(["One."]);
+    expect(whisperCaptionParts(round.log, round.config, [chunk(0, "done", "One.", 1)], speech + 100)).toEqual([]);
+  });
+});

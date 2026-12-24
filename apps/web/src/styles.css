@@ -429,46 +429,50 @@
 
 @layer components {
   /*
-   * Live captions as subtitles (the lab's experiment with Chrome's speech
-   * recognition): the speaker's name, small, above the last two lines of what
-   * is said, centred, light on dark, sized for the back of the room. The text
-   * box is exactly two lines high and its content sits at its bottom, so new
-   * words push the old ones out of the top; nothing scrolls.
+   * Live captions (the lab's experiment with Chrome's speech recognition): the
+   * text of the last 15 s (captionView.ts), centred, light on dark, each
+   * speaker's text under their name. The box takes the panel's free height and
+   * its text sits at its bottom, so the oldest lines leave by the top when
+   * they no longer fit (faded out there). TranscriptPanel.tsx sets the font
+   * size so that a window of text fits; this one holds until then.
    */
   .live-captions {
-    container-type: inline-size;
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
+    justify-content: flex-end;
+    min-height: max(6rem, 14dvh);
+    overflow: hidden;
     padding: 0.75rem 1rem;
     border-radius: 0.5rem;
     background-color: var(--color-ink);
     color: var(--color-on-ink);
+    font-size: max(1.5rem, 4dvh);
+    font-weight: 600;
+    text-align: center;
+  }
+  .live-captions[data-overflow] {
+    mask-image: linear-gradient(to bottom, transparent, var(--color-ink) 1.3em);
+  }
+  .live-captions-content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25em;
   }
   .live-captions-who {
-    font-size: clamp(0.875rem, 2.2vmin, 1.25rem);
+    font-size: max(0.875rem, 0.4em);
     font-weight: 700;
     line-height: 1.2;
   }
   .live-captions-text {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    width: 100%;
-    height: calc(2 * 1.3em);
-    overflow: hidden;
-    font-size: clamp(1.5rem, min(5vmin, 7cqi), 3.5rem);
-    font-weight: 600;
-    line-height: 1.3;
-    text-align: center;
     overflow-wrap: anywhere;
   }
-  .live-captions-interim {
-    opacity: 0.8;
+  .live-captions-old {
+    opacity: 0.7;
   }
   .live-captions-hint {
-    font-size: clamp(0.875rem, 2vmin, 1.125rem);
-    text-align: center;
+    font-size: max(0.875rem, 0.4em);
+    font-weight: 400;
+    line-height: 1.3;
   }
 }

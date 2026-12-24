@@ -256,11 +256,13 @@ test("with Chrome's speech recognition, the captions are its words, as subtitles
   await expect(page.getByTestId("captions-speaker")).toHaveText("Sara");
 
   // Interim words as they come, replaced by the final text.
+  const fresh = page.locator("[data-testid=captions-text][data-fresh]");
+  const faded = page.locator("[data-testid=captions-text]:not([data-fresh])");
   await hear(page, "Ladies and gent", false);
-  await expect(page.getByTestId("captions-interim")).toHaveText("Ladies and gent");
+  await expect(fresh).toHaveText("Ladies and gent");
   await hear(page, "Ladies and gentlemen, tonight we propose.", true);
-  await expect(page.getByTestId("captions-final")).toHaveText("Ladies and gentlemen, tonight we propose.");
-  await expect(page.getByTestId("captions-interim")).toHaveCount(0);
+  await expect(fresh).toHaveText("Ladies and gentlemen, tonight we propose.");
+  await expect(faded).toHaveCount(0);
   await expect(page.getByTestId("transcript-items")).toHaveCount(0);
 
   // It stops by itself after a silence: started again at once, with no message.
@@ -268,8 +270,21 @@ test("with Chrome's speech recognition, the captions are its words, as subtitles
   await wait(page, 100);
   await expect.poll(async () => (await sessions(page)).length).toBe(2);
   await expect(page.getByTestId("transcript")).not.toContainText("keep failing");
+
+  // The newest sentence in full colour, the older text of the last 15 s faded, under the speaker's name.
+  await wait(page, 5_000);
   await hear(page, "Our first argument", true);
-  await expect(page.getByTestId("captions-final")).toHaveText("Ladies and gentlemen, tonight we propose. Our first argument");
+  await expect(fresh).toHaveText("Our first argument");
+  await expect(faded).toHaveText(["Ladies and gentlemen, tonight we propose."]);
+  await expect(page.getByTestId("captions-speaker")).toHaveText(["Sara"]);
+
+  // Text leaves as it passes 15 s: the first sentence, then the second (the panel redraws every 250 ms).
+  await wait(page, 10_500);
+  await expect(faded).toHaveCount(0);
+  await expect(fresh).toHaveText("Our first argument");
+  await wait(page, 5_000);
+  await expect(page.getByTestId("captions-text")).toHaveCount(0);
+  await expect(page.getByTestId("captions-speaker")).toHaveText(["Sara"]);
 
   await page.waitForTimeout(3_000); // the fake microphone, for Whisper
   await endSpeech(page);

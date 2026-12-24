@@ -11,8 +11,10 @@
 // so the tests drive it in Node with a fake recognition.
 import { cancelledVersions } from "@debate-timer/core";
 import type { Language } from "@debate-timer/core";
+import { CAPTION_WINDOW_MS } from "./captionView.ts";
 import type { RoundSource } from "./controller.ts";
 import { runningStart } from "./controller.ts";
+import type { CaptionPart } from "./transcript.ts";
 
 /** The recognition language for each round language: Arabic rounds are debated in Modern Standard Arabic. */
 export const RECOGNITION_LANG: Record<Language, string> = { fr: "fr-FR", en: "en-US", ar: "ar-SA" };
@@ -23,8 +25,6 @@ export const MIN_SESSION_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 /** How long a stopped recognition has to end before it is dropped. */
 const STOP_GRACE_MS = 2_000;
-/** Final text kept per caption: more than two lines' worth, so the box stays full and the page small. */
-const KEEP_CHARS = 300;
 /** Errors that will not go away by trying again during this speech. */
 const FATAL = new Set(["not-allowed", "service-not-allowed", "language-not-supported"]);
 /** Errors that are part of normal use: a silence, or a stop asked for. */
@@ -60,22 +60,15 @@ export interface CaptionDeps {
   setTimer(delayMs: number, fn: () => void): () => void;
 }
 
-export interface Caption {
-  /** The version of the SPEECH_STARTED of the speech it belongs to. */
-  speech: number;
-  /** Who is speaking: the speech's speaker, or the asker during question time. */
-  speakerId: string;
-  /** The final words, latest last (only the end is kept). */
-  text: string;
-  /** Words not final yet, after the text: replaced as they firm up. */
-  interim: string;
-}
-
 export interface CaptionSnapshot {
   /** Where the captions come from right now. */
   source: "browser" | "whisper";
-  /** The running speech's latest caption, or null before its first words. */
-  caption: Caption | null;
+  /** The version of the SPEECH_STARTED of the speech on now, paused or not; null between speeches. */
+  speech: number | null;
+  /** The speech's recognised phrases, each timed by when it was recognised: the last CAPTION_WINDOW_MS of them, at least. */
+  parts: readonly CaptionPart[];
+  /** Words not final yet, after the parts: replaced as they firm up. */
+  interim: CaptionPart | null;
   /** The browser's recognition keeps failing: the panel says so, and Whisper's captions stand in. */
   failing: boolean;
 }
@@ -87,12 +80,6 @@ export interface CaptionController {
 }
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** The end of the text, from a word's start. */
-function tail(text: string): string {
-  const all = clean(text);
-  return all.length <= KEEP_CHARS ? all : all.slice(all.length - KEEP_CHARS).replace(/^\S*\s/, "");
-}
 
 interface Session {
   recognition: Recognition;
@@ -107,7 +94,8 @@ interface Session {
 export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): CaptionController {
   const listeners = new Set<() => void>();
   let disposed = false;
-  let caption: Caption | null = null;
+  let parts: CaptionPart[] = [];
+  let interim: CaptionPart | null = null;
   let failures = 0;
   /** The speech in which a fatal error came: tried again at the next one. */
   let fatalAt: number | null = null;
@@ -115,6 +103,8 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
   let cancelRestart: (() => void) | null = null;
   /** The speech on now, paused or not. */
   let speechNow: number | null = null;
+  /** The speech the parts belong to. */
+  let shownFor: number | null = null;
   /** The speech to caption now: recording is on and it runs (not paused). */
   let running: number | null = null;
 
@@ -122,7 +112,9 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
   const failing = () => deps.createRecognition !== null && (fatalAt !== null || failures >= FAILURES_BEFORE_FALLBACK);
   const snapshotOf = (): CaptionSnapshot => ({
     source: deps.createRecognition === null || failing() ? "whisper" : "browser",
-    caption,
+    speech: speechNow,
+    parts,
+    interim,
     failing: failing(),
   });
   let snapshot = snapshotOf();
@@ -149,13 +141,16 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
     return speech.question?.askerId ?? state.config.speeches.find((s) => s.id === speech.slotId)?.speakerId ?? null;
   };
 
-  const write = (speech: number, final: string, interim: string) => {
+  /** Each final result is a phrase, timed by when it was recognised; older ones than the window are let go. */
+  const write = (speech: number, final: string, pending: string) => {
     if (speech !== speechNow) return; // a late result from an earlier speech
     const speakerId = who();
     if (speakerId === null) return;
-    // A new speaker (a question, then the speaker again) starts a new caption.
-    const base = caption !== null && caption.speech === speech && caption.speakerId === speakerId ? caption : { speech, speakerId, text: "", interim: "" };
-    caption = { ...base, text: final === "" ? base.text : tail(`${base.text} ${final}`), interim: clean(interim) };
+    const at = deps.now();
+    const text = clean(final);
+    if (text !== "") parts = [...parts.filter((p) => at - p.at < CAPTION_WINDOW_MS), { at, speakerId, text }];
+    const rest = clean(pending);
+    interim = rest === "" ? null : { at, speakerId, text: rest };
   };
 
   const schedule = () => {
@@ -210,7 +205,7 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
           if (session !== s) return;
           session = null;
           // Words not final yet go with their session.
-          if (caption !== null && caption.interim !== "") caption = { ...caption, interim: "" };
+          interim = null;
           if (s.error !== null && FATAL.has(s.error)) fatalAt = s.speech;
           else if (!s.heard && ((s.error !== null && !HARMLESS.has(s.error)) || deps.now() - s.startedAt < MIN_SESSION_MS)) failures++;
           notify();
@@ -251,7 +246,7 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
       guard(() => {
         if (session !== s) return;
         drop(s);
-        if (caption !== null && caption.interim !== "") caption = { ...caption, interim: "" };
+        interim = null;
         notify();
         schedule();
       }),
@@ -266,8 +261,12 @@ export function createLiveCaptions(round: RoundSource, deps: CaptionDeps): Capti
     speechNow = state.closed ? null : started;
     running =
       state.config?.recording === true && !state.finished && !state.closed && speech !== null && !speech.pausedByAdmin ? started : null;
-    // Each speech starts with no caption; a pause keeps the last one on screen.
-    if (caption !== null && caption.speech !== speechNow) caption = null;
+    // Each speech starts with no captions.
+    if (speechNow !== shownFor) {
+      shownFor = speechNow;
+      parts = [];
+      interim = null;
+    }
     if (fatalAt !== null && running !== null && fatalAt !== running) fatalAt = null;
     if (running === null) stop();
     else if (session === null && cancelRestart === null) start();
