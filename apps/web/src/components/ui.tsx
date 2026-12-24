@@ -12,11 +12,16 @@ const VARIANTS: Record<ButtonVariant, string> = {
   decline: "bg-decline text-on-ink border-decline",
 };
 
-/** Tighter on a phone, so the bars and the popups keep their buttons on fewer rows. */
+/**
+ * Tighter on a phone, so the bars and the popups keep their buttons on fewer
+ * rows, but never under 12 px between a label and its border. `icon`: a
+ * square button around an icon (the settings gear), 44 px or more.
+ */
 const SIZES = {
-  sm: "px-3 py-1.5 text-sm max-sm:px-2",
+  sm: "px-4 py-1.5 text-sm max-sm:px-3",
   md: "px-4 py-2 text-base max-sm:px-3 max-sm:text-sm short:px-3 short:text-sm",
   lg: "px-6 py-3 text-xl",
+  icon: "min-w-11 p-2 text-sm",
 };
 
 const FOCUS = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ink";

@@ -12,6 +12,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
 import { ar } from "../../apps/web/src/i18n/ar.ts";
+import { en } from "../../apps/web/src/i18n/en.ts";
 import { fr } from "../../apps/web/src/i18n/fr.ts";
 import type { Messages } from "../../apps/web/src/i18n/en.ts";
 import { ALI, NAMES, control, createRound, expectBand, openAdmin, openLog, popup, requestButton, wait } from "./helpers.ts";
@@ -127,6 +128,9 @@ async function check(page: Page, testInfo: TestInfo, size: Size, file: string): 
   expect.soft(problems.filter((problem) => !known.includes(problem)), `${size.name}, ${file}`).toEqual([]);
 }
 
+/** Where popups and the lab's captions share the panel slot: each popup on one row, the newest caption line whole. */
+const CAPTIONS_WITH_POPUPS = new Set(["projector-1920x1080", "laptop-1366x768"]);
+
 /** On these screens the control bar never scrolls sideways: only on a short one (SPEC.md "Admin live screen on the projector"). */
 const BAR_NEVER_SCROLLS = new Set(["projector-1920x1080", "laptop-1366x768"]);
 
@@ -148,13 +152,144 @@ async function expectGearInCorner(page: Page, t: Messages, language: "fr" | "ar"
   else expect(c.x - (g.x + g.width)).toBeGreaterThanOrEqual(24);
 }
 
-/** Creates a round in this language, with long names, in its mode. */
-async function createLongRound(page: Page, language: keyof typeof LONG_NAMES): Promise<void> {
+/** A silent microphone: the layout is checked, not the transcription. */
+async function fakeMicrophone(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
+  });
+}
+
+/**
+ * Speech recognition that hears `passage` as soon as it starts (nothing if it
+ * is empty), and whatever `hear(page, text)` says later, as Chrome reports it:
+ * one growing list of results.
+ */
+async function fakeRecognition(page: Page, passage: string): Promise<void> {
+  await page.addInitScript((first) => {
+    const w = window as unknown as Record<string, unknown>;
+    class FakeRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 0;
+      results: { isFinal: boolean; 0: { transcript: string } }[] = [];
+      onresult: ((event: { results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        w.__recognition = this;
+        if (first !== "") queueMicrotask(() => this.hear(first));
+      }
+      hear(text: string) {
+        this.results.push({ isFinal: true, 0: { transcript: text } });
+        this.onresult?.({ results: this.results });
+      }
+      stop() {
+        queueMicrotask(() => this.onend?.());
+      }
+      abort() {}
+    }
+    delete w.SpeechRecognition;
+    w.webkitSpeechRecognition = FakeRecognition;
+  }, passage);
+}
+
+/** The running recognition hears `text`. */
+const hear = (page: Page, text: string) =>
+  page.evaluate((said) => (window as unknown as { __recognition?: { hear: (text: string) => void } }).__recognition?.hear(said), text);
+
+/**
+ * The captions are never cut (the lab's experiment): the newest line is whole
+ * at the bottom of the caption box, the box is whole in its panel, neither the
+ * panel nor the slot scrolls, and the text is never under its smallest size.
+ */
+async function expectCaptionsWhole(page: Page, where: string): Promise<void> {
+  const found = await page.evaluate(() => {
+    const box = document.querySelector("[data-testid=captions]");
+    const panel = box?.closest(".live-panel");
+    const slot = box?.closest(".live-slot");
+    const spans = document.querySelectorAll("[data-testid=captions-text]");
+    const last = spans[spans.length - 1];
+    if (!box || !panel || !slot || !last) return null;
+    const range = document.createRange();
+    range.selectNodeContents(last);
+    const lines = [...range.getClientRects()];
+    const line = lines[lines.length - 1];
+    if (line === undefined) return null;
+    const b = box.getBoundingClientRect();
+    const style = getComputedStyle(box);
+    return {
+      lineWhole: line.top >= b.top + Number.parseFloat(style.paddingTop) - 0.5 && line.bottom <= b.bottom - Number.parseFloat(style.paddingBottom) + 0.5,
+      boxWhole: b.top >= panel.getBoundingClientRect().top - 0.5 && b.bottom <= panel.getBoundingClientRect().bottom + 0.5,
+      panelScrolls: panel.scrollHeight > panel.clientHeight + 1,
+      slotScrolls: slot.scrollHeight > slot.clientHeight + 1,
+      clipped: style.overflowY === "hidden",
+      font: Number.parseFloat(style.fontSize),
+      min: Math.floor(Math.max(24, innerHeight * 0.04)),
+    };
+  });
+  expect(found, `${where}: captions with text`).not.toBeNull();
+  if (found === null) return;
+  expect(found, where).toMatchObject({ lineWhole: true, boxWhole: true, panelScrolls: false, slotScrolls: false, clipped: true });
+  expect(found.font, `${where}: the captions' font`).toBeGreaterThanOrEqual(found.min);
+}
+
+/**
+ * Each popup is one row: its name, then Accept, Later (or, on a later popup,
+ * its status in Later's place), Decline and Withdraw, in reading order, all on
+ * the name's line; the name is never wrapped (cut with an ellipsis, its full
+ * text in a tooltip), and the buttons are at least 44 px tall.
+ */
+async function expectPopupsOnOneRow(page: Page, t: Messages, language: "fr" | "ar", where: string): Promise<void> {
+  const rows = await page.locator("[data-testid^=popup-][data-status]").evaluateAll(
+    (items, labels) =>
+      items.map((item) => {
+        const name = item.querySelector("[data-testid=poi-name]");
+        const range = document.createRange();
+        if (name !== null) range.selectNodeContents(name);
+        const lineTops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        const style = name === null ? null : getComputedStyle(name);
+        const find = (label: string) => [...item.querySelectorAll("button, [data-testid=poi-later]")].find((el) => (el.textContent ?? "").trim() === label);
+        const parts = [name, find(labels.accept), find(labels.later), find(labels.decline), find(labels.withdraw)];
+        const boxes = parts.map((el) => el?.getBoundingClientRect() ?? null);
+        return {
+          title: name?.getAttribute("title") ?? null,
+          text: (name?.textContent ?? "").trim(),
+          oneLine: lineTops.size === 1,
+          ellipsis: style !== null && style.whiteSpace === "nowrap" && style.textOverflow === "ellipsis",
+          cut: name !== null && name.scrollWidth > name.clientWidth,
+          missing: boxes.map((b, i) => (b === null ? i : -1)).filter((i) => i >= 0),
+          centres: boxes.map((b) => (b === null ? 0 : b.top + b.height / 2)),
+          starts: boxes.map((b) => (b === null ? 0 : b.left + b.width / 2)),
+          heights: [...item.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height),
+        };
+      }),
+    { accept: t.live.accept, later: t.live.later, decline: t.live.decline, withdraw: t.live.withdraw },
+  );
+  expect(rows.length, where).toBeGreaterThan(0);
+  for (const row of rows) {
+    const at = `${where}, ${row.text}`;
+    expect(row.missing, `${at}: name, Accept, Later, Decline, Withdraw`).toEqual([]);
+    expect(row.title, `${at}: the full name in a tooltip`).toBe(row.text);
+    expect(row.oneLine && row.ellipsis, `${at}: the name on one line, cut with an ellipsis if need be`).toBe(true);
+    for (const centre of row.centres) expect(Math.abs(centre - (row.centres[0] ?? 0)), `${at}: all on the name's line`).toBeLessThan(3);
+    const order = language === "ar" ? [...row.starts].reverse() : row.starts;
+    expect([...order].sort((a, b) => a - b), `${at}: in reading order`).toEqual(order);
+    for (const height of row.heights) expect(height, `${at}: buttons at least 44 px tall`).toBeGreaterThanOrEqual(44);
+  }
+}
+
+/** Creates a round in this language, with long names, in its mode; with Record and transcribe on if `record`. */
+async function createLongRound(page: Page, language: keyof typeof LONG_NAMES, record = false): Promise<void> {
   await openAdmin(page);
   await page.locator("form select").first().selectOption(language);
   const inputs = page.locator("form input[type=text]");
   for (const [i, name] of LONG_NAMES[language].entries()) await inputs.nth(i).fill(name);
   if (MODES[language] === "interactive") await page.locator("input[type=radio][value=interactive]").check();
+  if (record) {
+    await page.getByTestId("access-code").fill("a-club-code-of-16-chars");
+    await page.getByTestId("recording-switch").check();
+  }
   await page.locator("form button[type=submit]").click();
   await expectBand(page, "waiting");
 }
@@ -251,32 +386,8 @@ for (const size of SIZES) {
         const names = LONG_NAMES[language];
         const controls = page.getByTestId("controls");
         const shot = (state: string) => check(page, testInfo, size, `${language}-recording-${state}`);
-        // A silent microphone: the layout is checked, not the transcription.
-        await page.addInitScript(() => {
-          navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
-        });
-        // Speech recognition that hears a long passage at once: the subtitles show its last two lines.
-        await page.addInitScript((passage) => {
-          class FakeRecognition {
-            lang = "";
-            continuous = false;
-            interimResults = false;
-            maxAlternatives = 0;
-            onresult: ((event: { results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
-            onerror: ((event: { error: string }) => void) | null = null;
-            onend: (() => void) | null = null;
-            start() {
-              queueMicrotask(() => this.onresult?.({ results: [{ isFinal: true, 0: { transcript: passage } }] }));
-            }
-            stop() {
-              queueMicrotask(() => this.onend?.());
-            }
-            abort() {}
-          }
-          const w = window as unknown as Record<string, unknown>;
-          delete w.SpeechRecognition;
-          w.webkitSpeechRecognition = FakeRecognition;
-        }, PASSAGES[language]);
+        await fakeMicrophone(page);
+        await fakeRecognition(page, PASSAGES[language]);
 
         await openAdmin(page);
         await page.locator("form select").first().selectOption(language);
@@ -309,6 +420,42 @@ for (const size of SIZES) {
         await expectBand(page, "paused");
         await shot("4-paused");
       });
+
+      if (CAPTIONS_WITH_POPUPS.has(size.name)) {
+        test(`popups above the captions: each popup on one row, the newest caption line whole, with 1, 2 and 3 popups, in ${languageName}`, async ({
+          page,
+        }, testInfo) => {
+          const t = MESSAGES[language];
+          const names = LONG_NAMES[language];
+          const controls = page.getByTestId("controls");
+          const shot = async (state: string) => {
+            const where = `${size.name}, ${language}-captions-${state}`;
+            await check(page, testInfo, size, `${language}-captions-${state}`);
+            await expectCaptionsWhole(page, where);
+            await expectPopupsOnOneRow(page, t, language, where);
+          };
+          await fakeMicrophone(page);
+          await fakeRecognition(page, "");
+          await createLongRound(page, language, true);
+          await controls.getByRole("button", { name: t.controls.start, exact: true }).click();
+          await controls.getByRole("button", { name: t.controls.transcript, exact: true }).click();
+          await wait(page, 61_000);
+          await expectBand(page, "open");
+          for (const [i, name] of names.slice(5, 8).entries()) {
+            await page.getByTestId("requests").getByRole("button", { name, exact: true }).click();
+            await expect(page.locator("[data-testid^=popup-]")).toHaveCount(i + 1);
+            // More words while the popups wait: the window of text grows, and the box only gets shorter.
+            await hear(page, PASSAGES[language]);
+            await shot(`${i + 1}-popups`);
+          }
+          // The first popup answered Later: what the speaker said, in Later's place, on the same row.
+          await popup(page, "opp-1").getByRole("button", { name: t.live.later, exact: true }).click();
+          await expectBand(page, "safe");
+          await expect(popup(page, "opp-1").getByTestId("poi-later")).toHaveText(t.poiStatus.later);
+          await hear(page, PASSAGES[language]);
+          await shot("3-popups-later");
+        });
+      }
 
       test(`every answer button is whole and can be tapped, with 1, 2 and 3 popups, in ${languageName}`, async ({ page }, testInfo) => {
         const t = MESSAGES[language];
@@ -370,6 +517,99 @@ test.describe("a name of one long word", () => {
     await expectBand(page, "question");
     await check(page, testInfo, { name: "phone-360x640", width: 360, height: 640 }, "long-word");
   });
+});
+
+/**
+ * Laptop and projector screens, as the page sees them: the whole screen, and a
+ * browser window on it, with the browser's own bars and Windows display
+ * scaling. On none of them does the control bar scroll (SPEC.md "Admin live
+ * screen on the projector"), even where the window is short enough for the
+ * short layout.
+ */
+const WINDOWS = [
+  { name: "1920×1080", width: 1920, height: 1080 },
+  { name: "1366×768", width: 1366, height: 768 },
+  { name: "1366×768, in a browser window", width: 1366, height: 650 },
+  { name: "1920×1080 at 150% scaling, in a browser window", width: 1280, height: 600 },
+  { name: "1366×768 at 125% scaling, in a browser window", width: 1093, height: 460 },
+] as const;
+
+const BAR_LANGUAGES = { fr: { name: "French", t: fr }, en: { name: "English", t: en }, ar: { name: "Arabic", t: ar } } as const;
+
+/** What is wrong with the control bar now: anything that scrolls sideways, a button not whole inside it, under 44 px tall, or with a label closer than 12 px to its left or right edge. */
+const barProblems = (page: Page) =>
+  page.getByTestId("controls").evaluate((bar) => {
+    const problems: string[] = [];
+    const b = bar.getBoundingClientRect();
+    for (const el of [bar, ...bar.querySelectorAll("*")]) {
+      if (el.scrollWidth > el.clientWidth + 1) problems.push(`${el.tagName.toLowerCase()} scrolls sideways (${el.scrollWidth} > ${el.clientWidth})`);
+    }
+    for (const button of bar.querySelectorAll("button")) {
+      const r = button.getBoundingClientRect();
+      const name = (button.textContent ?? "").trim() || (button.getAttribute("aria-label") ?? "");
+      if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5 || r.right > innerWidth + 0.5) {
+        problems.push(`"${name}" is not whole`);
+      }
+      if (r.height < 43.5) problems.push(`"${name}" is ${Math.round(r.height)} px tall`);
+      // A label, not the gear's icon (which has its own square padding).
+      if ((button.textContent ?? "").trim() === "") continue;
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const label = range.getBoundingClientRect();
+      if (Math.min(label.left - r.left, r.right - label.right) < 12) problems.push(`"${name}": its label is closer than 12 px to its edge`);
+    }
+    return problems;
+  });
+
+test.describe("the control bar on a laptop or projector screen", () => {
+  for (const [language, { name: languageName, t }] of Object.entries(BAR_LANGUAGES) as [keyof typeof BAR_LANGUAGES, (typeof BAR_LANGUAGES)[keyof typeof BAR_LANGUAGES]][]) {
+    test(`never scrolls sideways, and every button is whole and padded, in ${languageName}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      const controls = page.getByTestId("controls");
+      const button = (label: string) => controls.getByRole("button", { name: label, exact: true });
+      const checkAll = async (state: string) => {
+        for (const win of WINDOWS) {
+          await page.setViewportSize({ width: win.width, height: win.height });
+          await settle(page);
+          expect.soft(await barProblems(page), `${languageName}, ${state}, ${win.name}`).toEqual([]);
+        }
+        await page.setViewportSize({ width: 1366, height: 768 });
+      };
+      await fakeMicrophone(page);
+      await fakeRecognition(page, "");
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await openAdmin(page);
+      await page.locator("form select").first().selectOption(language);
+      const inputs = page.locator("form input[type=text]");
+      for (const [i, name] of NAMES.entries()) await inputs.nth(i).fill(name);
+      await page.getByTestId("access-code").fill("a-club-code-of-16-chars");
+      await page.getByTestId("recording-switch").check();
+      await page.locator("form button[type=submit]").click();
+      await expectBand(page, "waiting");
+
+      // Before the first speech: Start, a disabled Undo (with no reason beside it), Transcript, Close round and the gear.
+      await expect(button(t.controls.undo)).toBeDisabled();
+      await expect(controls).not.toContainText(t.rejection.NOTHING_TO_UNDO);
+      await checkAll("before the first speech");
+
+      // During a speech, with the Transcript panel open: Pause, Undo, Transcript, End speech, Close round and the gear.
+      await button(t.controls.start).click();
+      await button(t.controls.transcript).click();
+      await checkAll("during a speech");
+
+      // Paused: Resume instead of Pause.
+      await button(t.controls.pause).click();
+      await expectBand(page, "paused");
+      await checkAll("paused");
+      await button(t.controls.resume).click();
+
+      // Between speeches: Start the next one, Undo enabled.
+      await button(t.controls.end).click();
+      await page.getByTestId("confirm").getByRole("button", { name: t.controls.end, exact: true }).click();
+      await expectBand(page, "waiting");
+      await checkAll("between speeches");
+    });
+  }
 });
 
 test.describe("the grid", () => {

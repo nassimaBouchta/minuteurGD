@@ -7,7 +7,9 @@ import { ALI, band, clock, control, createRound, expectBand, openLog, popup, req
 test("runs a speech with POIs from Start to its automatic end at 0:00", async ({ page }) => {
   await createRound(page);
   await expectBand(page, "waiting");
-  await expect(band(page)).toContainText("Sara");
+  // The Waiting band names its phase only: the speaker and the time are in the middle of the screen.
+  await expect(band(page)).toHaveText("Waiting");
+  await expect(page.getByTestId("speaker")).toHaveText("Sara");
   await expect(clock(page)).toHaveText("5:00");
 
   await control(page, "Start speech").click(); // 10:00:10

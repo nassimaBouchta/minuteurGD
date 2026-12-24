@@ -1,6 +1,8 @@
 // The full-width phase band (SPEC.md "Phase colours"). Colour is never the
 // only signal: every band names its phase in words. It is the one place for
 // the phase's own countdown: safe time, and question time with who asks.
+// Waiting shows its name only: the next speech, its speaker and its time are
+// in the middle of the screen.
 import { Countdown } from "../components/Countdown.tsx";
 import { Name } from "../components/Name.tsx";
 import { useT } from "../i18n/index.tsx";
@@ -19,12 +21,6 @@ export function PhaseBand({ view, panelTitle = null }: { view: LiveView; panelTi
           <>
             <Name>{view.question.askerName}</Name>
             <Countdown ms={view.question.leftMs} testId="question-left" />
-          </>
-        )}
-        {view.band === "waiting" && view.speakerName !== null && (
-          <>
-            <Name>{view.speakerName}</Name>
-            <Countdown ms={view.clockMs} />
           </>
         )}
         {/* At the end of the detail, so on a narrow screen it shares the countdown's line rather than adding one. */}

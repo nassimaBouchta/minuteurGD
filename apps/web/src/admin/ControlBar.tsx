@@ -110,10 +110,10 @@ export function ControlBar({ view, send, message, saved, panel, onPanel, transcr
               {paused ? t.controls.resume : t.controls.pause}
             </Button>
           )}
+          {/* No reason beside a disabled Undo: the disabled button is enough (decided with the owner). */}
           <Button size="sm" disabled={!view.undo.ok} onClick={() => send({ type: "UNDO" })}>
             {t.controls.undo}
           </Button>
-          {!view.undo.ok && <Reason>{t.rejection[view.undo.reason]}</Reason>}
         </div>
 
         {transcript && (
@@ -156,9 +156,9 @@ export function ControlBar({ view, send, message, saved, panel, onPanel, transcr
           </div>
           {/* The settings, in the corner, 32 px clear of Close round (24 px on a narrow screen), never shrunk; their panel leads to the event log too. */}
           <Button
-            size="sm"
+            size="icon"
             variant={panel === "settings" || panel === "log" ? "primary" : "secondary"}
-            className="min-w-11 shrink-0"
+            className="shrink-0"
             aria-label={t.controls.settings}
             title={t.controls.settings}
             aria-pressed={panel === "settings" || panel === "log"}

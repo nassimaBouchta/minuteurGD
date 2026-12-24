@@ -254,31 +254,35 @@ function PopupPanel({ view, send }: { view: LiveView; send: (command: Command) =
   );
 }
 
+/**
+ * One popup, on one row (styles.css, "live-popup"): the asker's name, then
+ * Accept, Later, Decline and Withdraw, in that order. A popup already
+ * answered Later cannot be answered Later again: in Later's place it shows
+ * that it is later, so the room sees how the speaker answered. A long name
+ * is cut with an ellipsis, its full text in a tooltip. Where the row is too
+ * narrow (the popups alone beside the speech, a phone), the answers go under
+ * the name.
+ */
 function PopupItem({ popup, send }: { popup: PopupRow; send: (command: Command) => void }) {
   const t = useT();
   const { askerId, answers } = popup;
   return (
-    <li
-      className="flex flex-col gap-3 rounded-xl border-2 border-ink p-3 max-sm:gap-2 max-sm:p-2 short:gap-2 short:p-2"
-      data-testid={`popup-${askerId}`}
-      data-status={popup.status}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="min-w-0 text-[clamp(1.125rem,3.5cqmin,1.5rem)] font-semibold">
-          <Name>{popup.name}</Name>
-        </span>
-        <span className={`rounded-md px-2 py-0.5 font-semibold ${popup.status === "later" ? "bg-accent" : "border-2 border-ink"}`}>
-          {t.poiStatus[popup.status]}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-2">
+    <li className="live-popup" data-testid={`popup-${askerId}`} data-status={popup.status}>
+      <span className="live-popup-name" title={popup.name} data-testid="poi-name">
+        <Name>{popup.name}</Name>
+      </span>
+      <div className="live-popup-answers">
         <Button variant="accept" disabled={!answers.accept.ok} onClick={() => send({ type: "ACCEPT_POI", askerId })}>
           {t.live.accept}
         </Button>
-        {popup.status === "pending" && (
+        {popup.status === "pending" ? (
           <Button variant="later" disabled={!answers.later.ok} onClick={() => send({ type: "LATER_POI", askerId })}>
             {t.live.later}
           </Button>
+        ) : (
+          <span className="live-popup-later" data-testid="poi-later">
+            {t.poiStatus.later}
+          </span>
         )}
         <Button variant="decline" disabled={!answers.decline.ok} onClick={() => send({ type: "DECLINE_POI", askerId })}>
           {t.live.decline}

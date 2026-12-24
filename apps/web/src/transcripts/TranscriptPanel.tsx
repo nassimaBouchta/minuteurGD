@@ -105,12 +105,13 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   };
 
   return (
-    // During a speech the panel is exactly the slot's height, and the captions take all of it but a problem's line.
-    <section ref={ref} className={`flex flex-col ${speaking ? "h-full gap-2 p-2" : "gap-3 p-4"}`} data-testid="transcript">
+    // During a speech the panel is exactly its place's height, and the captions take all of it but a problem's line; never
+    // less than one line under a name: a problem's lines give way first, scrolling in their own place.
+    <section ref={ref} className={`flex flex-col ${speaking ? "h-full min-h-0 gap-2 p-2" : "gap-3 p-4"}`} data-testid="transcript">
       {speech !== null && <Captions slotId={speech} config={config} log={log} chunks={snapshot.chunks} live={live} name={name} t={t} />}
 
       {lines.length > 0 && (
-        <ul className="flex flex-col gap-1" data-testid="transcript-status">
+        <ul className={`flex flex-col gap-1 ${speaking ? "min-h-0 shrink overflow-y-auto" : ""}`} data-testid="transcript-status">
           {lines.map((line) => (
             <li key={line}>
               <Reason>{line}</Reason>
