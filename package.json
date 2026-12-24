@@ -15,6 +15,7 @@
     "check": "pnpm typecheck && pnpm test",
     "e2e": "pnpm --filter @debate-timer/e2e e2e",
     "deploy": "pnpm --filter @debate-timer/web run deploy",
+    "deploy:lab": "pnpm --filter @debate-timer/web run deploy:lab",
     "wrangler": "pnpm --filter @debate-timer/web exec wrangler"
   }
 }

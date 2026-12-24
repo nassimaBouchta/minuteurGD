@@ -11,5 +11,26 @@
     "directory": "./dist",
     // An address that is not a file, such as /admin, gets index.html, and the app's router takes over.
     "not_found_handling": "single-page-application"
+  },
+  "env": {
+    // The lab (branch transcripts-v1): the same app plus the transcription
+    // endpoint (SPEC.md "Transcripts"), as its own Worker, minuteur-gd-lab, so
+    // the club's link above is never touched. Deploy with `pnpm run deploy:lab`
+    // from the repository root; set its access code with
+    // `pnpm wrangler secret put CLUB_ACCESS_CODE --env lab`.
+    "lab": {
+      "name": "minuteur-gd-lab",
+      "main": "./worker/index.ts",
+      "compatibility_flags": ["nodejs_compat"],
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        // Only the endpoint runs the script; every other request is a free static-asset request.
+        "run_worker_first": ["/api/*"]
+      },
+      "ai": { "binding": "AI" },
+      "observability": { "enabled": false }
+    }
   }
 }

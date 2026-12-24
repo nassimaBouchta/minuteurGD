@@ -9,6 +9,7 @@ import { browserEnvironment } from "../round/browser.ts";
 import { createRoundHost, openStoredRound } from "../round/host.ts";
 import type { RoundHost } from "../round/host.ts";
 import { indexedDbStore } from "../round/store.ts";
+import { forgetTranscripts } from "../transcripts/forget.ts";
 import { LiveScreen } from "./LiveScreen.tsx";
 import { defaultForm } from "./setupModel.ts";
 import { SetupFormView } from "./SetupForm.tsx";
@@ -26,6 +27,8 @@ export function AdminPage() {
       (host) => {
         if (cancelled) host?.dispose();
         else setView(host === null ? { kind: "setup" } : { kind: "live", host });
+        // No round open: no recording or transcript may stay on the laptop.
+        if (host === null) forgetTranscripts();
       },
       // Storage unavailable (for example a private window): start a new round.
       () => cancelled || setView({ kind: "setup" }),
@@ -36,6 +39,7 @@ export function AdminPage() {
   }, [env]);
 
   const closed = useCallback((roundLanguage: Language) => {
+    forgetTranscripts();
     setLanguage(roundLanguage);
     setView({ kind: "setup" });
   }, []);

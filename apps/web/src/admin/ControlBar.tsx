@@ -27,13 +27,15 @@ export interface ControlBarProps {
   settings: Check;
   panel: Panel;
   onPanel: (panel: Panel) => void;
+  /** The round records, or has recorded: the Transcript button joins the panels, and Close round warns that the transcript goes too. */
+  transcript: boolean;
 }
 
-export type Panel = "settings" | "log" | null;
+export type Panel = "settings" | "log" | "transcript" | null;
 
 type Confirm = "end" | "close" | null;
 
-export function ControlBar({ view, send, message, saved, settings, panel, onPanel }: ControlBarProps) {
+export function ControlBar({ view, send, message, saved, settings, panel, onPanel, transcript }: ControlBarProps) {
   const t = useT();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const slotId = view.slot?.id;
@@ -58,7 +60,7 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
     return (
       <footer className={bar} data-testid="controls" data-zone="controls">
         {/* On a short screen the question wraps, so the buttons stay in view. */}
-        <span className="min-w-0 font-semibold">{ending ? t.controls.confirmEnd : t.controls.confirmClose}</span>
+        <span className="min-w-0 font-semibold">{ending ? t.controls.confirmEnd : transcript ? t.controls.confirmCloseTranscript : t.controls.confirmClose}</span>
         <div className={`${group} shrink-0`} data-testid="confirm">
           <Button
             size="sm"
@@ -115,6 +117,11 @@ export function ControlBar({ view, send, message, saved, settings, panel, onPane
           <Button size="sm" aria-pressed={panel === "log"} onClick={() => onPanel(panel === "log" ? null : "log")}>
             {t.controls.log}
           </Button>
+          {transcript && (
+            <Button size="sm" aria-pressed={panel === "transcript"} onClick={() => onPanel(panel === "transcript" ? null : "transcript")}>
+              {t.controls.transcript}
+            </Button>
+          )}
         </div>
       </div>
 

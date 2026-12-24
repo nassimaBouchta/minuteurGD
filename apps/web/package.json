@@ -8,9 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "vite build && wrangler deploy",
+    "deploy:lab": "vite build && wrangler deploy --env lab",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json && tsc -p worker/tsconfig.json"
   },
   "dependencies": {
     "@debate-timer/core": "workspace:*",

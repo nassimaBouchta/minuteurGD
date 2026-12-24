@@ -4,19 +4,24 @@
 // answered. In single-device mode the admin taps for everyone: every button
 // sends the command on the debater's behalf, through the same checks.
 import { canUpdateConfig } from "@debate-timer/core";
-import type { Command, Language, RejectionReason } from "@debate-timer/core";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Authority, Command, DebateConfig, Language, RejectionReason } from "@debate-timer/core";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Countdown } from "../components/Countdown.tsx";
+import { ErrorBoundary } from "../components/ErrorBoundary.tsx";
 import { Name } from "../components/Name.tsx";
 import { Button, Reason } from "../components/ui.tsx";
-import { LanguageScope, useT } from "../i18n/index.tsx";
-import type { SlotId } from "../i18n/index.tsx";
+import { LanguageScope, MESSAGES, useT } from "../i18n/index.tsx";
+import type { Messages, SlotId } from "../i18n/index.tsx";
 import { PhaseBand } from "../live/PhaseBand.tsx";
+import type { RecordingIndicator } from "../live/PhaseBand.tsx";
 import { liveView } from "../live/view.ts";
 import type { LiveView, PopupRow } from "../live/view.ts";
 import type { RoundHost } from "../round/host.ts";
 import { useHostSnapshot, useNow } from "../round/useRound.ts";
+import type { TranscriptSnapshot } from "../transcripts/controller.ts";
+import { hasRecorded, useTranscripts, useTranscriptSnapshot } from "../transcripts/useTranscripts.ts";
+import type { Transcripts } from "../transcripts/useTranscripts.ts";
 import { ControlBar } from "./ControlBar.tsx";
 import type { Panel } from "./ControlBar.tsx";
 import { EventLog } from "./EventLog.tsx";
@@ -39,6 +44,10 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
   const closePanel = useCallback(() => setPanel(null), []);
   const { state } = authority;
   const language = state.config?.language ?? "en";
+  // Transcripts load only once the round records (SPEC.md "Transcripts"), and stay until it closes.
+  const recorded = useMemo(() => hasRecorded(authority.log), [authority.log]);
+  const { transcripts, failed: transcriptsFailed } = useTranscripts(host, recorded && !state.closed);
+  const transcriptState = useTranscriptSnapshot(transcripts?.controller ?? null);
 
   useEffect(() => {
     if (!state.closed) return;
@@ -63,12 +72,13 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
   const shown: Panel = panel === "settings" && !settings.ok ? null : panel;
 
   const slot = { "data-popups": popups ? "" : undefined, "data-panel": shown ?? undefined };
+  const recording = config.recording ? recordingIndicator(view, transcriptState, transcriptsFailed, MESSAGES[language]) : null;
 
   return (
     <LanguageScope language={language}>
       {/* Four rows (styles.css, "live"): the band, the content, the Request POI row, the control bar. */}
       <div className="live" style={{ "--clock-em": emWidth(view.clockWidest) } as CSSProperties}>
-        <PhaseBand view={view} />
+        <PhaseBand view={view} recording={recording} />
         <div className="live-content" data-zone="content">
           <div className="live-layout" {...slot}>
             <main className="live-main" data-zone="main">
@@ -79,11 +89,18 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
               {popups && <PopupPanel view={view} send={send} />}
               {shown !== null && (
                 <aside className="live-panel" data-zone="panel" data-testid={`panel-${shown}`}>
-                  {shown === "log" ? (
-                    <EventLog log={authority.log} config={config} onClose={closePanel} />
-                  ) : (
-                    <SettingsPanel host={host} state={state} config={config} now={now} onDone={closePanel} />
+                  {shown === "log" && <EventLog log={authority.log} config={config} onClose={closePanel} />}
+                  {shown === "transcript" && (
+                    <TranscriptSlot
+                      transcripts={transcripts}
+                      failed={transcriptsFailed}
+                      log={authority.log}
+                      config={config}
+                      speaking={view.running}
+                      onClose={closePanel}
+                    />
                   )}
+                  {shown === "settings" && <SettingsPanel host={host} state={state} config={config} now={now} onDone={closePanel} />}
                 </aside>
               )}
             </div>
@@ -98,9 +115,52 @@ export function LiveScreen({ host, onClosed }: { host: RoundHost; onClosed: (lan
           settings={settings}
           panel={shown}
           onPanel={setPanel}
+          transcript={recorded}
         />
       </div>
     </LanguageScope>
+  );
+}
+
+/** The band's recording indicator: capturing only while the microphone records a running speech. */
+function recordingIndicator(view: LiveView, snapshot: TranscriptSnapshot | null, failed: boolean, t: Messages): RecordingIndicator {
+  if (snapshot?.micError != null) return { kind: "failed", text: t.transcript.micError[snapshot.micError] };
+  if (failed) return { kind: "failed", text: t.recording.failed };
+  return snapshot?.capturing === true && view.running && !view.phase.paused ? { kind: "capturing" } : { kind: "on" };
+}
+
+/**
+ * The Transcript panel, from the code loaded on demand. Whatever happens in
+ * it stays in it: a failure shows one line, and the round carries on.
+ */
+function TranscriptSlot({
+  transcripts,
+  failed,
+  ...props
+}: {
+  transcripts: Transcripts | null;
+  failed: boolean;
+  log: Authority["log"];
+  config: DebateConfig;
+  speaking: boolean;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const fallback = (text: string) => (
+    <section className="flex flex-col items-start gap-3 p-4" data-testid="transcript">
+      <h2 className="text-xl font-bold">{t.transcript.title}</h2>
+      <Reason>{text}</Reason>
+      <Button size="sm" onClick={props.onClose}>
+        {t.controls.closePanel}
+      </Button>
+    </section>
+  );
+  if (transcripts === null) return fallback(failed ? t.transcript.problem.unavailable : t.transcript.loading);
+  const { TranscriptPanel } = transcripts.lab;
+  return (
+    <ErrorBoundary fallback={fallback(t.transcript.problem.unavailable)}>
+      <TranscriptPanel controller={transcripts.controller} {...props} />
+    </ErrorBoundary>
   );
 }
 

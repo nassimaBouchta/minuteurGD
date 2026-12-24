@@ -5,7 +5,8 @@ import { useId, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button, Field, FieldError, isolate, Reason, Select, TextInput } from "../components/ui.tsx";
 import { fillText, LANGUAGES, useT } from "../i18n/index.tsx";
-import { checkForm, LENGTH_FIELDS, POSITIONS, SIDES, TIMING_FIELDS, withLength, withPool, withRoundLocks } from "./setupModel.ts";
+import { saveAccessCode, useAccessCode } from "../transcripts/accessCode.ts";
+import { checkForm, LENGTH_FIELDS, POSITIONS, recordingSwitch, SIDES, TIMING_FIELDS, withLength, withPool, withRoundLocks } from "./setupModel.ts";
 import type { FieldError as FieldErrorValue, FieldId, SetupForm, TeamForm } from "./setupModel.ts";
 
 const TIME_MODES: readonly TimeMode[] = ["individual", "interactive"];
@@ -29,7 +30,12 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
   const [form, setForm] = useState(initial);
   const [showErrors, setShowErrors] = useState(false);
   const [rejection, setRejection] = useState<RejectionReason | null>(null);
-  const { config, errors } = checkForm(form, running);
+  // Without the club's access code on this laptop, Record and transcribe is off and disabled.
+  const accessCode = useAccessCode();
+  const recording = recordingSwitch(form, accessCode);
+  const checked = checkForm(form, running);
+  const errors = checked.errors;
+  const config = checked.config === null ? null : { ...checked.config, recording: recording.checked };
   // What the fields show: locked ones hold the round's value, which is also what Save sends.
   const shown = withRoundLocks(form, running);
   const interactive = shown.timeMode === "interactive";
@@ -236,6 +242,46 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
         </div>
       </Section>
 
+      <Section title={t.recording.section}>
+        <div className="flex flex-col gap-2">
+          <label
+            className={`flex max-w-xl cursor-pointer gap-3 rounded-xl border-2 border-ink p-3 has-[:checked]:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40`}
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              data-testid="recording-switch"
+              checked={recording.checked}
+              disabled={!recording.enabled}
+              onChange={(e) => update((f) => ({ ...f, recording: e.target.checked }))}
+              className="mt-1 size-5 shrink-0 accent-ink"
+            />
+            <span className="flex flex-col">
+              <span className="font-semibold">{t.recording.switch}</span>
+              <span className="text-sm">{t.recording.hint}</span>
+            </span>
+          </label>
+          {recording.reason !== null && <Reason>{t.recording[recording.reason]}</Reason>}
+          {recording.checked && !wakeLockSupported() && <Reason>{t.recording.noWakeLock}</Reason>}
+        </div>
+        <div className="flex max-w-sm flex-col gap-1">
+          <Field label={t.recording.code} htmlFor={fieldId("access-code")}>
+            {/* Masked: the setup screen may be on the projector. */}
+            <TextInput
+              id={fieldId("access-code")}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              dir="ltr"
+              data-testid="access-code"
+              value={accessCode}
+              onChange={(e) => saveAccessCode(e.target.value.trim())}
+            />
+          </Field>
+          <span className="text-sm">{t.recording.codeHint}</span>
+        </div>
+      </Section>
+
       <div className="flex flex-wrap items-center gap-4">
         <Button type="submit" variant="primary" size="lg">
           {mode === "create" ? t.setup.create : t.setup.save}
@@ -249,6 +295,11 @@ export function SetupFormView({ mode, initial, running, onLanguageChange, onSubm
       </div>
     </form>
   );
+}
+
+/** Whether this browser can keep the laptop awake while it records (SPEC.md "Recording on the admin laptop"). */
+function wakeLockSupported(): boolean {
+  return typeof navigator !== "undefined" && "wakeLock" in navigator;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

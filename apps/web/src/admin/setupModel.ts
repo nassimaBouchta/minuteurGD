@@ -50,6 +50,8 @@ export interface SetupForm {
   closingProtected: string;
   question: string;
   safe: string;
+  /** Record and transcribe (SPEC.md "Transcripts"), off for every new round. */
+  recording: boolean;
 }
 
 export type LengthField = "speechLength" | "replyLength";
@@ -89,6 +91,7 @@ export function defaultForm(language: Language): SetupForm {
     closingProtected: formatSeconds(DEFAULT_CLOSING_PROTECTED_MS),
     question: formatSeconds(DEFAULT_QUESTION_MS),
     safe: formatSeconds(DEFAULT_SAFE_MS),
+    recording: false,
   };
 }
 
@@ -122,6 +125,7 @@ export function formFromConfig(config: DebateConfig): SetupForm {
     closingProtected: formatSeconds(config.closingProtectedMs),
     question: formatSeconds(config.questionMs),
     safe: formatSeconds(config.safeMs),
+    recording: config.recording === true,
   };
 }
 
@@ -257,10 +261,21 @@ export function checkForm(typed: SetupForm, running?: RunningRound): { config: D
     closingProtectedMs,
     questionMs,
     safeMs,
+    recording: form.recording,
   });
   if (interactive) config.teamPoolMs = { prop: pools.prop, opp: pools.opp };
   // The form's own checks cover everything validateConfig checks; this is the backstop.
   return validateConfig(config).length > 0 ? { config: null, errors } : { config, errors };
+}
+
+/**
+ * The Record and transcribe switch (SPEC.md "Consent and the recording
+ * indicator"): without the club's access code on the laptop it is disabled,
+ * with its reason, and off.
+ */
+export function recordingSwitch(form: SetupForm, accessCode: string): { enabled: boolean; checked: boolean; reason: "needsCode" | null } {
+  const enabled = accessCode !== "";
+  return { enabled, checked: enabled && form.recording, reason: enabled ? null : "needsCode" };
 }
 
 /** Which of the team's speakers gives its reply in `config`: its 1st or 2nd. */
