@@ -23,7 +23,7 @@ The admin sets up the round before it starts (names, teams, roles, timings). The
 - Tournament management (draws, rooms, brackets).
 - Native mobile apps. The app is a mobile-first website.
 - Separate audience, judge or projector views. The room watches the admin’s screen on the projector.
-- Keeping any record of a round after it ends. When the admin closes the round, its log is deleted everywhere; a round nobody closes is deleted automatically 24 h after its last event.
+- Keeping any record of a round after it ends. When the admin closes the round, its log is deleted everywhere; a round nobody closes is deleted automatically 24 h after its last event. The one exception is what the admin exports from a round’s transcript (see Transcripts).
 
 ## Glossary
 
@@ -47,6 +47,8 @@ The admin sets up the round before it starts (names, teams, roles, timings). The
 | Interactive mode | Each team has one shared time pool that its speakers draw from. |
 | Admin | The person who sets up and supervises the round. Their device holds the official clock. |
 | Projector | The room’s big screen. It shows the admin’s screen, so everyone sees what the admin sees. |
+| Recording | The audio of each speech, while the admin has turned on Record and transcribe for the round. It stays on the admin laptop only until its text comes back (see Transcripts). |
+| Transcript | The text of a round’s speeches, from Workers AI. During a speech it can be shown as draft captions. |
 
 ## Roles and devices
 
@@ -67,7 +69,7 @@ A debater is Speaker during their own speech and Opponent during the other team�
 
 ## Debate setup
 
-The admin fills in every value below before the round starts, and can change any of them later (`CONFIG_UPDATED`, admin only). Name changes show at once. Timing and POI changes apply only to speeches that have not started yet: a running speech keeps the settings it started with.
+The admin fills in every value below before the round starts, and can change any of them later (`CONFIG_UPDATED`, admin only). Name changes show at once, and turning recording on or off applies at once (see Transcripts). Timing and POI changes apply only to speeches that have not started yet: a running speech keeps the settings it started with.
 
 A change keeps the round’s structure: the same speech ids in the same order, each for the same team; the same speaker ids on each team, in the same order; and the same speaker for the running speech and every speech before it in the order (between speeches, every speech before the next one). So a reply speaker can be changed until that reply starts, or until the round moves past it if it is skipped. Any other change is rejected with `INVALID_COMMAND`.
 
@@ -79,7 +81,7 @@ The time mode can be changed only until the first speech starts (a Start that is
 
 ### Round language
 
-The admin picks one language for the whole round: French, English or Arabic, the language of the debate and its motion. The admin screen and every phone use it; there is no per-device choice. See Languages.
+The admin picks one language for the whole round: French, English or Arabic, the language of the debate and its motion. The admin screen and every phone use it; there is no per-device choice. See Languages. Arabic rounds are debated in Modern Standard Arabic, not in a dialect such as Darija.
 
 ### Participants
 
@@ -134,6 +136,8 @@ interface DebateConfig {
   closingProtectedMs: number;      // e.g. 30_000
   questionMs: number;              // e.g. 15_000
   safeMs: number;                  // default DEFAULT_SAFE_MS = 15_000 (placeholder)
+  recording: boolean;              // Record and transcribe, off by default; a config without it reads as off (see Transcripts)
+  motion?: string;                 // optional; shown in transcripts and exports, given to the summary model
 }
 
 interface Team { name: string; speakers: { id: string; name: string }[] }
@@ -494,6 +498,7 @@ Phones never talk to the admin device directly, because browsers cannot accept i
 | Admin app | Admin’s laptop, shown on the projector | Setup, lobby, live control; hosts the authority; saves the log, the admin secret and the claim tokens in IndexedDB so a reload resumes the round; when it opens, deletes any stored round whose last event is more than 24 h old |
 | Relay | Server | One Durable Object per round, named by the round code, holding every device’s WebSocket; forwards commands to the authority and events to everyone; answers clock-sync pings; stores the log for catch-up and deletes it when the admin closes the round, or 24 h after the last event (Durable Object alarm) |
 | Debater app | Phones | Join, speaker view, opponent view, teammate view |
+| Transcription endpoint | Server (the app’s Worker, apart from the relay) | Checks the club access code, runs Workers AI for transcripts and summaries, stores nothing (see Transcripts) |
 
 ### Round code and identity
 
@@ -523,7 +528,7 @@ debate-timer/
     src/           types, config, events and commands (Zod), derived values, reducer, authority logic
     test/          one file per acceptance-test group, plus a purity check
   apps/web/        admin, join and debater routes; authority timers; IndexedDB log; translation files
-  apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per round
+  apps/worker/     Cloudflare Worker: serves the web app, one Durable Object per round, the transcription endpoint
   e2e/             Playwright tests: admin and phones as browser contexts
 ```
 
@@ -544,6 +549,7 @@ TypeScript everywhere, so the same rules code runs on the admin device, the rela
 | QR code | `qrcode` package | Generates the join code in the lobby |
 | Relay | Cloudflare Worker with one Durable Object per round | Every device in a round reaches the same single-threaded object, so no Redis or pub/sub is needed; use the hibernatable WebSocket API so idle stretches cost nothing; a Durable Object alarm deletes a round 24 h after its last event |
 | Message validation | Zod | The same schemas on both ends reject malformed commands |
+| Transcription (optional) | Workers AI through the app’s Worker: `@cf/openai/whisper-large-v3-turbo`, and an open model for summaries | Runs on the free daily neurons, with no other service; see Transcripts |
 | Round data after the end | Not kept | No database: the round’s Durable Object deletes its stored log when the admin closes the round, or 24 h after its last event, and the admin device clears its copy the same way (its 24 h check runs when the admin app opens) |
 | Unit tests | Vitest | Every acceptance test for the core |
 | End-to-end tests | Playwright | Several browser contexts in one test play admin and phones |
@@ -578,7 +584,7 @@ The admin device’s clock is the official time; every other device converts it 
 
 ### Device behaviour
 
-- Keep phone screens on during the round with the Screen Wake Lock API.
+- Keep phone screens on during the round with the Screen Wake Lock API, and the admin laptop awake while it records (see Transcripts).
 - Vibrate on popups and phase changes where the Vibration API exists; iOS Safari lacks it, so every alert also has a strong visual cue (full-screen colour change).
 
 ## Screens
@@ -587,9 +593,9 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 
 ### Admin
 
-1. **Setup:** round language, team names, speakers and roles, time mode, and the timing settings: speech length, reply length, team pools (interactive mode), protected, question and safe times.
+1. **Setup:** round language, the optional motion, team names, speakers and roles, time mode, the timing settings (speech length, reply length, team pools in interactive mode, protected, question and safe times), and the Record and transcribe switch (see Transcripts).
 2. **Lobby:** the QR code, the list of speakers with claimed or unclaimed status, a button to release a claim, a Start round button. Start round only switches the admin screen to live control; it is not an event.
-3. **Live control:** current speech, big clock, phase, all popups, Request POI on a debater’s behalf, controls for pause, resume, end speech, start next speech, undo, change settings, close round, and the event log. Start next speech follows `canStart`, like the speaker’s Start button.
+3. **Live control:** current speech, big clock, phase, all popups, Request POI on a debater’s behalf, controls for pause, resume, end speech, start next speech, undo, change settings, close round, the event log, and the transcript while recording is on. Start next speech follows `canStart`, like the speaker’s Start button.
 
 ### Join (debater, after scanning)
 
@@ -617,10 +623,10 @@ Phones are the main surface; design mobile-first, portrait, one hand. Colour sho
 - The admin’s laptop is connected to the projector, so the live control screen is what the room sees. There is no separate projector view.
 - Most of the screen: the phase as a full-width band, the current speech label, the speaker name, the time left, the largest element on the screen (its limits are in Ergonomics, Accessibility), and the next speech. In interactive mode, both teams’ pools, each labelled with its side, then its team (“Proposition · <team>”, “الحكومة · <team>”). During question time, the band shows who is asking and the question countdown; they are not repeated under the clock. On a short screen, the next speech and the team pools give way to the clock, and in a very short speech area (on a small screen, with popups or a panel) the speech label and the speaker name too.
 - The band, the content, the Request POI row and the control bar are the rows of one grid: the bars take their own space, and the content shrinks to what is left. Nothing overlaps, at any size (see Ergonomics).
-- Beside the speech is one panel slot, or below it when the content is narrow or not much wider than it is tall (a portrait screen). It holds the POI popups while there are some, then the open panel: the settings or the event log. A live transcript, if one comes later, is another panel in this slot, so it needs no new layout. The slot takes room only while it holds something; until then the speech has the full width. When it appears or goes, the speech changes size with a short transition (at once with reduced motion). Beside the speech it is a third of the width with popups only (15 to 26rem), and half the width with a panel (up to 44rem, and at least 30rem while the speech keeps room for its clock); in a short content area (22rem or less) it is 30rem with popups too, while the speech keeps room for its clock, so a popup’s buttons keep to one row. Below the speech it takes what the popups need, two thirds of the height with a panel, three quarters with both. The speech always keeps the room for the clock at its smallest.
+- Beside the speech is one panel slot, or below it when the content is narrow or not much wider than it is tall (a portrait screen). It holds the POI popups while there are some, then the open panel: the settings, the event log or the transcript. The transcript, with its draft captions (see Transcripts), is a panel like the others, so it needs no new layout. The slot takes room only while it holds something; until then the speech has the full width. When it appears or goes, the speech changes size with a short transition (at once with reduced motion). Beside the speech it is a third of the width with popups only (15 to 26rem), and half the width with a panel (up to 44rem, and at least 30rem while the speech keeps room for its clock); in a short content area (22rem or less) it is 30rem with popups too, while the speech keeps room for its clock, so a popup’s buttons keep to one row. Below the speech it takes what the popups need, two thirds of the height with a panel, three quarters with both. The speech always keeps the room for the clock at its smallest.
 - POI popups appear with requester names and their status, so the room sees who asked and how the speaker answered. They come first in the slot. Their buttons are never cut off: the slot always shows the POIs’ heading and first popup in full, without scrolling, and grows up to every popup, or 55% of the height below the speech, or 60% of the slot above an open panel; the list scrolls for the rest. The heading gives the number of popups, for example “Points of information (3)”, so a list that scrolls is never mistaken for one popup.
 - While a speech with POIs runs, the admin can request a POI on an opponent’s behalf: one small secondary button per opponent, labelled with the debater’s name, in a row just above the control bar. They follow `canRequest`, like the phone’s button, and when disabled they show why. On a narrow or short screen, the label, with the reason under it, and the buttons share one compact row that scrolls sideways (a long name wraps inside its button). They stay small so they do not pull the room’s attention; the large primary Request POI button is on the opponents’ phones (see Debater, while an opponent speaks).
-- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings and the event log; then, at the inline end and apart from the rest, the actions that end something: end speech and close round. Each asks for confirmation, and only closing the round cannot be undone. A line and a wide gap set them apart, at least 24 px from every other control in the bar; on a phone held upright they take a row of their own. They never need a scroll to reach, on any screen (decided with the owner). On a short screen (a laptop at 200% zoom, a phone held sideways) the bar keeps one row, so the content keeps its height: the frequent actions and the panels scroll sideways, while end speech and close round stay fixed at its end, after the line and at least 24 px from the rest. A confirmation keeps its buttons in view too: on a short screen its question wraps beside them.
+- Admin controls (pause, resume, end speech, start next, undo, release claim, change settings, close round) sit in a slim bar along the bottom edge, small and quiet, so they do not pull the room’s attention. They are grouped by use, in reading order: start next, or pause or resume, and undo; then settings, the event log and, while recording is on, the transcript; then, at the inline end and apart from the rest, the actions that end something: end speech and close round. Each asks for confirmation, and only closing the round cannot be undone. A line and a wide gap set them apart, at least 24 px from every other control in the bar; on a phone held upright they take a row of their own. They never need a scroll to reach, on any screen (decided with the owner). On a short screen (a laptop at 200% zoom, a phone held sideways) the bar keeps one row, so the content keeps its height: the frequent actions and the panels scroll sideways, while end speech and close round stay fixed at its end, after the line and at least 24 px from the rest. A confirmation keeps its buttons in view too: on a short screen its question wraps beside them.
 - No dialogs over the clock: confirmations appear inline in the control bar.
 - The event log is hidden by default and opens in the panel slot when the admin needs it, like the settings: beside the speech, or below it on a portrait screen, where the speech keeps a third of the height and at least the room for its clock. While popups wait, the panel comes below them and keeps at least its heading; where even that does not fit (a phone, a short screen), one scroll of the slot reaches it, the first popup still whole at the top (accepted by the owner).
 - Setup and lobby are projected too: the lobby’s QR code is large enough to scan from the room, and the setup screen holds nothing private.
@@ -635,7 +641,7 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 
 - Each moment of the round has one screen: setup, the lobby (once phones join, from milestone 5), then live control. During a speech, everything the admin needs is on the live screen, not behind a menu.
 - The live screen has four zones, top to bottom: the phase band, the content (the speech, and the panel slot while it holds something), the Request POI row, the control bar. They keep this order for the whole round. The Request POI row is there only while a speech with POIs runs, and the panel slot only while it holds popups or a panel; the speech takes the space they leave, and the clock grows or shrinks with it, within its limits (see Accessibility).
-- The POIs, the settings and the event log share one panel slot, beside the speech or below it on a portrait screen; a live transcript, if one comes, will be another panel in it. Nothing in the slot ever covers the clock.
+- The POIs, the settings, the event log and the transcript share one panel slot, beside the speech or below it on a portrait screen. Nothing in the slot ever covers the clock.
 
 ### 2. Visual organisation
 
@@ -646,7 +652,7 @@ The screens follow Amélie Boucher’s twelve web ergonomics rules (*Ergonomie w
 - The popups’ answer buttons are never cut off, at any supported size: the first popup always shows in full, the list scrolls for the others, and the speech shrinks to make room.
 - Nothing ever overlaps. The band and the bars take their own rows in the layout; the content shrinks to the space between them and its content fits it. Only the popup list, the panels and, when even a panel’s heading does not fit, the panel slot scroll, inside their own area; on the live screen the window itself never scrolls.
 - The panel slot appears only while it holds popups or a panel; until then the speech has the full width. When it appears or goes, the speech changes size with a short transition, not a jump.
-- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log), and, apart from the rest, the actions that end something (End speech, Close round). Those are always in view: when the bar is too narrow for the rest, only the frequent actions and the panels scroll.
+- The control bar groups its controls by use: frequent ones first (Start, Pause or Resume, Undo), then the panels (Settings, Event log, and Transcript while recording is on), and, apart from the rest, the actions that end something (End speech, Close round). Those are always in view: when the bar is too narrow for the rest, only the frequent actions and the panels scroll.
 
 ### 3. Consistency
 
@@ -758,7 +764,7 @@ The phase is shown as a full-width band on phones and on the admin’s projected
 | Paused | `bg` with a dashed `ink` border and a large “Paused” label | `ink` |
 | Round finished | `ink` | `on-ink` |
 
-Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal. The band also carries its phase’s own countdown: safe time left during safe time, and who is asking with the question time left during question time. Its text scales with the screen.
+Every band also names its phase in words (Waiting, Protected, Open, Safe, Question, No POIs, Paused, Finished) in the round’s language, so colour is never the only signal. The band also carries its phase’s own countdown: safe time left during safe time, and who is asking with the question time left during question time. While recording is on, it also shows the recording indicator at its inline end (see Transcripts). Its text scales with the screen.
 
 Waiting has no border, so it never looks like open time: the room must never confuse “POIs allowed” with “nothing running”. `ink` at 60% opacity on white is about 4.7:1, which passes WCAG AA.
 
@@ -788,6 +794,142 @@ French, English and Arabic are supported from the start.
 - Arabic uses a full right-to-left layout: `dir="rtl"` and logical CSS properties only (`margin-inline-start`, not `margin-left`), so every screen mirrors correctly.
 - The clock and all numbers use Western digits 0–9 in every language.
 - Debater and team names are shown exactly as the admin typed them, in any script. Each name is isolated (for example with `<bdi>`), so a Latin name displays correctly on an Arabic screen, and the reverse.
+
+## Transcripts
+
+An optional feature for feedback sessions. The admin laptop records each speech, Cloudflare Workers AI transcribes it, the projected screen can show draft captions during the round, and after the round an open model writes summaries and highlights. The design follows a spike on read speech (FLEURS) in French, English and Modern Standard Arabic, in December 2026; the figures below come from it. The list at the end says what real debate recordings must confirm before this is built.
+
+Five rules hold throughout:
+
+- **The recording comes first.** Each chunk of audio is saved on the admin laptop, speech by speech, before it is sent, and recording works offline. Captions, transcripts and summaries are derived from it: they are always secondary and allowed to fail. A failure never stops, slows or changes the round, and while the debate lasts no audio is lost before its text comes back.
+- **Off unless the admin turns it on**, for each round, and the room always sees when it is on.
+- **Each speech is transcribed once.** The chunks sent for the captions also make the round’s transcript.
+- **Audio only until its text comes back, text only until the round closes.** After that, only what the admin exports is kept.
+- **Only the club spends its quota.** The transcription endpoint answers only requests that carry the club’s access code.
+
+### Consent and the recording indicator
+
+- The setup form and the settings panel have one switch, **Record and transcribe**, off by default for every new round (`recording` in `DebateConfig`). Recording and transcription go together: there is no way to record without transcribing. Without the club’s access code on the laptop (see Club access code), the switch is disabled, with its reason. It is part of the config, so the log records when it changed and, from milestone 5, every phone knows it too.
+- Turning it on or off applies at once, even during a speech, unlike the timing settings. Off stops the microphone and the transcription at once: the text already transcribed stays, and the audio not yet transcribed is deleted, so its passages stay gaps. There is no other way to delete recordings during the round. Like every settings change, the switch is never undone.
+- While recording is on, the phase band shows a **recording indicator** at its inline end: a filled dot and the word “Recording” while the microphone is capturing (a speech is running), and “Recording on”, without the dot, between speeches and while paused. It is drawn in the band’s text colour, never red (red means Decline only, see Buttons), and says what it means in words, so colour is never the only signal. It belongs to the band, so it is always in view (see Ergonomics). From milestone 5, the phones show the same indicator.
+- The app makes recording visible and keeps it off by default. Asking the debaters for their consent (and, for minors, whoever the club’s rules require) stays the club’s responsibility.
+- If the microphone is refused or lost, the indicator says “Recording failed” with the reason, and the round carries on.
+
+### Recording on the admin laptop
+
+- The admin laptop records its microphone (built-in or external) through the browser. It records while a speech is running, question time included, and not while the admin has paused it, nor between speeches.
+- **One recording per speech, split by the log.** Each piece of audio is stamped with authority time (the laptop’s own clock, since it is the authority) and belongs to the `SPEECH_STARTED` that began it. So the transcript knows from the log who is speaking: the speech’s speaker, and during question time the asker (from `POI_ACCEPTED` to `QUESTION_ENDED`). The log’s POI events appear in the transcript as markers: who asked, when, and how the speaker answered.
+- An undone Start discards the chunks recorded since that Start, and their text. An undone end lets the speech’s recording continue where it stopped.
+- Each chunk’s audio is saved in IndexedDB as soon as it is cut, before it is sent, and deleted as soon as its text comes back (see Export and deletion). A reload or a crash loses at most the chunk being cut.
+- **The laptop stays awake.** While recording is on, the admin app holds a Screen Wake Lock (brought forward from milestone 6 for rounds that record), and takes it again whenever the page becomes visible. Where the browser has no Wake Lock, a warning beside the switch and in the Transcript panel says that the laptop going to sleep would stop the recording.
+
+### Cutting the audio into chunks
+
+For transcription, a voice-activity detector (VAD) on the laptop cuts each speech into chunks at pauses, as the audio comes in, deciding with only what it has heard so far.
+
+- **At pauses, preferably long ones.** A chunk is cut at the first pause of about 0.7 s (0.6–0.8 s) once it holds 5 s of audio. From 16 s, a pause of 0.3 s is enough. At 20 s without one, it is cut at the quietest 100 ms of its last 8 s. The end of a speech always cuts.
+- **Silence is never sent.** Each stretch of speech keeps 0.2 s of margin on each side, and longer pauses inside a chunk are shortened to those margins. A chunk with less than 0.5 s of speech is not sent.
+- **1 s of overlap at each cut.** Each chunk after the first starts with the last second of the previous one. A word heard in both is kept from the chunk where its middle falls in that chunk’s half of the overlap, using the word timings Whisper returns.
+- **Starting values,** to tune on real recordings (see To verify): a 20 ms frame is speech when it is 15 dB above the noise floor (the 10th percentile of the last 10 s); speech starts after 60 ms of it, and a pause after 0.3 s without it.
+- Each chunk is a self-contained audio file (compressed where the browser can encode it), kept in IndexedDB until its text comes back.
+
+Why: in the spike, fixed 30 s chunks put text on screen a median 18–20 s after the words were said (at worst 43 s), damaged words at 44–60% of their cuts, and Whisper filled their ends with stock phrases. Chunks cut at pauses brought the median delay down to 6–8 s (at worst 19–24 s), split no word, produced no stock phrase and used 14–24% fewer neurons. The damage they still did was all at short pauses in the middle of a sentence, hence the longer pause; and 2 s of overlap had brought the damage at 30 s cuts close to zero, hence the overlap.
+
+### Transcription
+
+- When the laptop is online and has the club’s access code, it sends each chunk, oldest first, to the app’s own transcription endpoint (see Club access code). The endpoint runs Workers AI’s `@cf/openai/whisper-large-v3-turbo` with the round’s language: `fr`, `en` or `ar`. **Arabic rounds are debated in Modern Standard Arabic** (no Darija), so Arabic transcription targets MSA.
+- **Every request has a timeout** of 20 s (the spike’s slowest answer took 15 s). A chunk that fails or times out is sent again later, up to three times, then again whenever the connection returns, until the debate ends (see Export and deletion).
+- Chunks are transcribed whether or not the captions are shown, so the transcript is ready when the round ends.
+- The endpoint never stores audio or text and logs neither. Cloudflare lists this model as zero data retention.
+- `no_speech_threshold` is not used: in the spike the model gave every segment a no-speech score of about 0, made-up text included, so the setting changed nothing.
+
+### Made-up phrases
+
+Whisper sometimes writes text nobody said, mostly over silence or at the end of a chunk: stock phrases from the subtitles it learned from, or a sentence repeated in a loop. The laptop filters them before any text is shown or kept.
+
+- **A list of known phrases per language.** A segment whose whole text is a listed phrase (ignoring case, punctuation and Arabic short vowels) is dropped. The list starts with the phrases the spike found and common ones like them:
+  - Arabic: “اشتركوا في القناة”, “ترجمة نانسي قنقر”, “شكرا للمشاهدة”
+  - French: “Sous-titrage ST’ 501”, “Sous-titres réalisés par la communauté d’Amara.org”, “Merci d’avoir regardé cette vidéo”
+  - English: “Thanks for watching”, “Subtitles by the Amara.org community”, “Please subscribe”
+- **Loops.** A segment repeated three or more times in a row is kept once.
+- The list is data, not code, and grows with what real recordings show.
+
+### Captions
+
+- **Off by default.** The captions are the **Transcript** panel, open during a speech. Like the settings and the event log, it is closed when the round starts. The admin opens it with the Transcript button, which joins the control bar’s panels group while recording is on. It goes in the panel slot (see Admin live screen on the projector): after the POIs, one open panel at a time, never over the clock.
+- **Marked as draft.** The panel’s heading says the text is an automatic draft that may contain errors, in the round’s language. The text stays in `ink`; no new colour.
+- New text comes at the end, in chunk order, each passage labelled with who is speaking, and the panel follows it unless the admin has scrolled back. The text is large enough to read from the room, like the reasons beside disabled controls.
+- **A late chunk is a marked gap.** When a chunk’s text is not back after the timeout, the panel shows a marker in its place (“not transcribed yet”) and goes on with the next chunks, still in order. When the text arrives later, it replaces the marker. A chunk never appears before an earlier one: it waits until the earlier one is shown or marked.
+- When the laptop is offline, its access code is refused, or the daily quota is used up, the panel says so in one line. Recording carries on.
+- Expected delay, from the spike: text appears a median 6–8 s after the words are said, at worst 19–24 s, and up to 20 s more behind a late chunk.
+
+### The round’s transcript
+
+- The transcript is the chunks’ text joined in order, speech by speech, with the overlap removed and the made-up phrases filtered, each passage labelled with its speaker (or the asker during question time), with the POI markers from the log. A chunk whose text never came back (its audio deleted when the debate ended or when recording was turned off) is marked as a gap, so a reader knows something is missing.
+- It is the same text as the captions: nothing is transcribed twice. In the spike, chunks cut at pauses were as accurate as whole files (word error rate 6.3% against 6.8% in French, 10.9% against 10.3% in MSA).
+- Between speeches and after the round, the Transcript panel shows the whole transcript so far, with Export and Summarize, and the neurons the round has used (each answer reports its own count).
+
+### Summaries and highlights
+
+- Once the round is finished, the admin can tap **Summarize**. The laptop sends the transcript to the endpoint, which runs one open model on Workers AI with a fixed prompt in the round’s language (MSA for Arabic). It summarises speech by speech, then the round from the speech summaries, so each request stays small.
+- For each speech: its main arguments, its rebuttals, and its POIs (asked, accepted, declined). For the round: the main clashes between the teams, and highlights.
+- **Highlights are exact quotes.** The laptop checks that each highlight appears word for word in the transcript, ignoring case, punctuation and Arabic short vowels (the same comparison as the made-up phrase filter), and drops any that does not.
+- **For training and feedback sessions,** not for judging official rounds. Summaries describe the debate: they never score, rank or name a winner (see Non-goals). They appear under the transcript, marked as generated text that may be wrong, and the admin can generate them again.
+- The model is chosen by testing (see To verify), among the open models on Workers AI that handle French, English and MSA.
+- The setup form gets an optional **Motion** field (`motion` in `DebateConfig`). It is shown in the transcript and in exports, and given to the summary model.
+
+### Export and deletion
+
+- The admin can export the transcript and the summaries, together or apart, as a text file (UTF-8) or as a PDF. The PDF comes from a print layout of the transcript through the browser’s own Save as PDF, so Arabic shaping and right-to-left come from the browser, with the bundled fonts and no PDF library.
+- An export holds the round’s date, motion, teams and speakers, then each speech’s transcript, then the summaries. It never holds audio, the access code, device ids or claim tokens.
+- **Audio is kept only until its text comes back.** Each chunk’s audio is deleted as soon as its transcript arrives. When the debate ends (the last speech ends and the round is finished), all the audio left is deleted at once, even chunks not yet transcribed, and their requests are cancelled; those passages stay marked as gaps in the transcript. If an undo then reopens the last speech, recording resumes, and the deleted passages stay gaps. Audio is never exported.
+- **The text stays until the round closes.** The transcript and the summaries are deleted with the log (`ROUND_CLOSED`), and by the same 24 h rule as the log. After that, only what the admin exported is kept.
+- While the transcript has changed since its last export, the Close round confirmation says that it will be deleted.
+
+### Club access code
+
+- Transcription and summaries go through the app’s own Worker, at routes such as `/api/transcribe` and `/api/summarize`, separate from the relay. The relay stays as it is (see System architecture): audio, captions and transcripts never go through it and never reach the phones.
+- The Worker answers only requests that carry the club’s access code. The owner sets the code as a Worker secret (`wrangler secret put`), long enough not to be guessed: at least 16 characters. Changing it locks out every laptop until it enters the new code.
+- The admin enters the code once per laptop, in a masked field, so the projected screen never shows it (the setup screen holds nothing private). The laptop keeps it in its own storage, outside any round: it is not round data, so closing a round does not delete it. Like the claim tokens and the admin secret, it never enters the event log or an export.
+- A wrong code gets `401`. The laptop stops sending, says the code was refused, and keeps its chunks until a correct code is entered or the debate ends.
+- The endpoint is not a general AI proxy: it runs only its two fixed models with fixed settings, and checks the language (`fr`, `en` or `ar`) and the size of each chunk (at most 30 s of audio).
+
+### Free-plan limits and the daily quota
+
+| Limit | Free plan | What it means here |
+| --- | --- | --- |
+| Workers AI | 10,000 neurons a day for the whole Cloudflare account, reset at 00:00 UTC | Shared by every laptop that uses the club’s code that day |
+| Whisper large v3 turbo | 46.63 neurons per audio minute, counted to the second (measured in the spike) | Short chunks cost no more than long ones; silence that is not sent costs nothing |
+| One round, before summaries | About 1,500–1,800 neurons for a club round (5:00 and 2:00), 2,400–2,900 for a full WSD round (8:00 and 4:00), overlap included | Three to six rounds a day |
+| Summaries | To measure with the chosen model (see To verify) | |
+| Worker requests | 100,000 a day, 10 ms of CPU each | A round sends a few hundred chunks. The endpoint does almost no work itself; waiting for Workers AI uses no CPU |
+
+- When the day’s neurons are used up, Workers AI refuses every request until 00:00 UTC. The endpoint answers `429` with `QUOTA_EXHAUSTED` and the reset time. The laptop stops sending and keeps every chunk, and the Transcript panel says that transcription resumes after the reset, given in local time. Recording and the round carry on.
+- The waiting chunks are sent after the reset if the debate is still going, and their gaps fill in. When the debate ends first, their audio is deleted with the rest (see Export and deletion), and those passages stay marked as gaps in the transcript and in exports, with the reason.
+- Summarize is disabled, with its reason, while the quota is used up.
+
+### Offline
+
+- Recording and cutting need no network: their code ships with the app and its service worker (see Technology stack, Offline loading). Chunks wait in IndexedDB and are sent in order when the connection returns, and the captions resume with them.
+- The audio waits only while the debate lasts. If the connection is still down when the debate ends, the waiting audio is deleted with the rest (see Export and deletion), and those passages stay gaps.
+- After a reload, the laptop finds the waiting chunks and the transcript in IndexedDB, sends what is still waiting, and records again if a speech is running and recording is on.
+
+### Tests
+
+- The VAD, the cuts, the overlap removal, the phrase filter, the highlight check and the order of captions (gaps included) are pure functions in `apps/web`, unit-tested with audio the tests generate themselves, along with the items under Acceptance tests, Transcripts. No recording ever enters the repository; `.gitignore` refuses audio and video files.
+- End-to-end tests use the browser’s fake microphone and answer the endpoint themselves, so no test spends neurons.
+
+### To verify with real recordings
+
+The spike used clean read speech. Before this is built, the same tests run on real debate recordings (`spikes/transcripts` on the branch `transcripts-spike`), to settle what the figures above only suggest:
+
+- **Accuracy on real debate speech** in all three languages, at normal debate speed: word error rate against a hand-checked transcript of a few minutes per language.
+- **Two voices during POIs:** the asker’s question, and the speaker talking over it.
+- **Room noise and applause,** with the laptop’s built-in microphone and with an external one.
+- **The VAD settings:** the pause lengths (0.6–0.8 s, and 0.3 s from 16 s), the noise threshold and the 1 s overlap, judged by words damaged at cuts, delay and neurons.
+- **An initial prompt** with the motion and the debaters’ names: the model’s input lists `initial_prompt`. Does it improve the names, and does it cause made-up text?
+- **Made-up phrases** that real recordings produce, to extend the list.
+- **The summary model:** which open model on Workers AI summarises French, English and MSA debates best, and how many neurons a round’s summaries use.
 
 ## Acceptance tests
 
@@ -885,6 +1027,20 @@ Each rule becomes a reducer test with fixed timestamps; no test may depend on th
 - [ ] Replaying the full log from scratch gives the same state as applying events live.
 - [ ] A client that reconnects with an old version receives the missing events and reaches the same state.
 - [ ] A name already claimed is rejected with `NAME_TAKEN` until the admin releases it.
+- [ ] Turning Record and transcribe on or off is accepted whenever settings can change, even during a speech, and changes nothing in the speech’s timing.
+- [ ] A config without `recording` reads as Record and transcribe off.
+
+### Transcripts
+
+These run as unit tests in `apps/web`, not as reducer tests: recording and transcripts are app code, outside core. They use fake chunks and fake transcription answers, and audio the tests generate themselves.
+
+- [ ] One switch, Record and transcribe, turns recording and transcription on and off together: while it is off, the microphone is not used and nothing is sent; while it is on, every chunk recorded is sent for transcription.
+- [ ] Without the club’s access code on the laptop, Record and transcribe is disabled, with its reason.
+- [ ] A chunk’s audio is deleted as soon as its transcript arrives.
+- [ ] When the debate ends (the last speech ends and the round is finished), all the audio left is deleted at once, even chunks not yet transcribed, and their passages are marked as gaps in the transcript.
+- [ ] The transcript stays after the debate ends, until the round closes; closing the round deletes it with the log.
+- [ ] A highlight that appears word for word in the transcript, ignoring case, punctuation and Arabic short vowels, is kept.
+- [ ] A highlight that does not appear word for word in the transcript is dropped, even when only one word differs.
 
 ## Build plan
 
@@ -899,6 +1055,8 @@ Build from the inside out: rules first, network last. Each milestone ends with s
 7. **Polish.** Timing presets stored on the admin device, and visual polish for the projected screen.
 
 **Club release.** After milestone 2, the single-device version goes to the owner’s debate club for testing, and milestones 3–6 wait for its feedback. It brings two pieces forward: offline loading with `vite-plugin-pwa` (from milestone 6), so the admin page opens and reloads without internet after a first visit, and hosting on Cloudflare as a static site, served by Workers static assets with no Worker script and no Durable Objects (from milestone 4).
+
+**Transcripts.** Not before the tests on real recordings (see Transcripts, To verify with real recordings). It needs no relay, so it can follow the club release on a single device. It brings the first Worker script: the transcription endpoint with a Workers AI binding, in `apps/worker`, which milestone 4 then extends with the relay. It also brings the Screen Wake Lock forward from milestone 6, for the admin laptop while it records.
 
 ## Instructions for the coding agent
 
