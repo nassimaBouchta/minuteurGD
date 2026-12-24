@@ -2,7 +2,9 @@
 // driven by the round's log. It records while a speech runs (not while
 // paused, nor between speeches), cuts at pauses, keeps each chunk's audio
 // until its text comes back, sends the chunks oldest first with a timeout and
-// retries, and deletes audio and text when the rules say so.
+// retries, and deletes audio and text when the rules say so. When the debate
+// ends, the final chunk is sent at once and the audio left is deleted when its
+// text comes back or END_GRACE_MS after the end, whichever comes first.
 //
 // Everything it touches from the outside (the clock, timers, the microphone,
 // the endpoint, storage, the wake lock) is passed in, so the tests drive it
@@ -22,6 +24,8 @@ export const TIMEOUT_MS = 20_000;
 /** Tries before a chunk waits for the connection to return (or a new access code). */
 export const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 5_000;
+/** How long after the debate's end the final chunk may still be transcribed (SPEC.md "Export and deletion"). */
+export const END_GRACE_MS = 60_000;
 
 export type MicError = "denied" | "missing" | "lost" | "other";
 
@@ -138,7 +142,21 @@ function runningStart(log: readonly RoundEvent[], slotId: string, cancelled: Rea
   return null;
 }
 
+/** The debate's end: the last speech end not undone. */
+function lastEnd(log: readonly RoundEvent[], cancelled: ReadonlySet<number>): { version: number; at: number } | null {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const event = log[i];
+    if (event?.type === "SPEECH_ENDED" && !cancelled.has(event.version)) return { version: event.version, at: event.at };
+  }
+  return null;
+}
+
 const byOrder = (a: TranscriptChunk, b: TranscriptChunk) => a.speech - b.speech || a.seq - b.seq;
+
+interface Sending {
+  abort: AbortController;
+  cancelTimeout: () => void;
+}
 
 export function createTranscripts(round: RoundSource, deps: TranscriptDeps): TranscriptController {
   const listeners = new Set<() => void>();
@@ -149,8 +167,17 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
   let roundKey: string | null = null;
   let loaded = false;
   let disposed = false;
-  /** Recording is on and the debate is not over: chunks may be sent. */
+  /** Chunks may be sent: recording is on and the debate is not over, or its final chunk still has time. */
   let active = false;
+  /**
+   * The debate has ended and its final chunk (`finalId`) still has time. Once
+   * its text is back (`finalDone`), nothing new is sent and the requests on
+   * their way may finish; the window ends with the last of them, or at the
+   * deadline, and then every chunk still waiting is lost.
+   */
+  let ending: { key: number; finalId: string; finalDone: boolean; cancelDeadline: () => void } | null = null;
+  /** The end (its SPEECH_ENDED version) whose window is over. */
+  let endedKey: number | null = null;
 
   let mic: Microphone | null = null;
   let micState: TranscriptSnapshot["mic"] = "off";
@@ -163,7 +190,8 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
   let segment: { speech: number; slotId: string; baseAt: number } | null = null;
   let floorDb = DEFAULT_FLOOR_DB;
 
-  let sending: { id: string; abort: AbortController; cancelTimeout: () => void } | null = null;
+  /** One request at a time, plus one for the final chunk at the debate's end. */
+  const sending = new Map<string, Sending>();
   let blocked: Problem | null = null;
   let lastFailed = false;
   let cancelRetry: (() => void) | null = null;
@@ -218,25 +246,77 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
   const dropAudio = (id: string) => {
     if (audio.delete(id)) persist(deps.store.deleteAudio(id));
     clearLate(id);
-    if (sending?.id === id) {
-      sending.cancelTimeout();
-      sending.abort.abort();
-      sending = null;
+    const request = sending.get(id);
+    if (request !== undefined) {
+      request.cancelTimeout();
+      request.abort.abort();
+      sending.delete(id);
     }
   };
 
-  /** Audio not yet transcribed is deleted; its passage stays a gap. */
+  /** Audio not yet transcribed is deleted, and its request cancelled; its passage stays a gap. */
+  const lose = (chunk: StoredChunk) => {
+    dropAudio(chunk.id);
+    chunk.status = "lost";
+    chunk.late = false;
+    save(chunk);
+  };
+
   const loseWaiting = () => {
-    let changed = false;
-    for (const chunk of chunks) {
-      if (chunk.status !== "waiting") continue;
-      dropAudio(chunk.id);
-      chunk.status = "lost";
-      chunk.late = false;
-      save(chunk);
-      changed = true;
+    for (const chunk of chunks) if (chunk.status === "waiting") lose(chunk);
+  };
+
+  // ── The debate's end ────────────────────────────────────────────────────────
+
+  /** The window is over: all the audio left is deleted. */
+  const endWindow = () => {
+    if (ending === null) return;
+    ending.cancelDeadline();
+    endedKey = ending.key;
+    ending = null;
+    active = false;
+    loseWaiting();
+  };
+
+  /** Opens the window for the final chunk, unless its text is already back or its time is over (after a reload). */
+  const openWindow = (end: { version: number; at: number }) => {
+    const final = chunks.slice().sort(byOrder).at(-1);
+    const left = end.at + END_GRACE_MS - deps.now();
+    if (final === undefined || final.status !== "waiting" || !audio.has(final.id) || left <= 0) {
+      endedKey = end.version;
+      loseWaiting();
+      return;
     }
-    return changed;
+    ending = {
+      key: end.version,
+      finalId: final.id,
+      finalDone: false,
+      cancelDeadline: deps.setTimer(left, () =>
+        guard(() => {
+          endWindow();
+          notify();
+        }),
+      ),
+    };
+  };
+
+  /** After each answer during the window: once the final chunk's text is back, only the requests on their way may still finish. */
+  const drainWindow = () => {
+    if (ending === null) return;
+    if (!ending.finalDone) {
+      const finalId = ending.finalId;
+      if (chunks.find((c) => c.id === finalId)?.status === "waiting") return;
+      ending.finalDone = true;
+      active = false;
+    }
+    for (const chunk of chunks) if (chunk.status === "waiting" && !sending.has(chunk.id)) lose(chunk);
+    if (sending.size === 0) endWindow();
+  };
+
+  /** An undo reopened the last speech, or the round closed: the window is gone. */
+  const dropWindow = () => {
+    ending?.cancelDeadline();
+    ending = null;
   };
 
   const ctx = () => round.getSnapshot().authority;
@@ -365,7 +445,7 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
   // ── Sending ─────────────────────────────────────────────────────────────────
 
   const pump = () => {
-    if (sending !== null || disposed || !loaded || !active || blocked !== null) return;
+    if (disposed || !loaded || !active || blocked !== null) return;
     const config = ctx().state.config;
     if (config === null) return;
     const code = deps.accessCode();
@@ -375,18 +455,26 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
       return;
     }
     const now = deps.now();
-    const waiting = chunks.filter((c) => c.status === "waiting" && audio.has(c.id)).sort(byOrder);
-    const ready = waiting.find((c) => {
+    const isReady = (c: StoredChunk) => {
       const t = tries.get(c.id);
       return t === undefined || (t.attempts < MAX_ATTEMPTS ? t.nextTryAt <= now : t.once);
-    });
-    if (ready === undefined) {
-      const next = Math.min(...waiting.map((c) => tries.get(c.id)).filter((t) => t !== undefined && t.attempts < MAX_ATTEMPTS).map((t) => t!.nextTryAt));
-      cancelRetry?.();
-      cancelRetry = Number.isFinite(next) ? deps.setTimer(Math.max(0, next - now), () => guard(pump)) : null;
-      return;
+    };
+    const finalId = ending?.finalId ?? null;
+    const waiting = () => chunks.filter((c) => c.status === "waiting" && audio.has(c.id) && !sending.has(c.id)).sort(byOrder);
+    // At the debate's end the final chunk has a slot of its own, so it goes at once.
+    const final = waiting().find((c) => c.id === finalId);
+    if (final !== undefined && isReady(final)) send(final, config.language, code);
+    if (![...sending.keys()].some((id) => id !== finalId)) {
+      const next = waiting().find((c) => c.id !== finalId && isReady(c));
+      if (next !== undefined) send(next, config.language, code);
     }
-    send(ready, config.language, code);
+    const retries = waiting()
+      .filter((c) => !isReady(c))
+      .map((c) => tries.get(c.id))
+      .filter((t) => t !== undefined && t.attempts < MAX_ATTEMPTS)
+      .map((t) => t!.nextTryAt);
+    cancelRetry?.();
+    cancelRetry = retries.length > 0 ? deps.setTimer(Math.max(0, Math.min(...retries) - now), () => guard(pump)) : null;
   };
 
   const send = (chunk: StoredChunk, language: Language, code: string) => {
@@ -395,17 +483,18 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
     const abort = new AbortController();
     let settled = false;
     let cancelTimeout: () => void = () => undefined;
-    const current = { id: chunk.id, abort, cancelTimeout: () => cancelTimeout() };
+    const current: Sending = { abort, cancelTimeout: () => cancelTimeout() };
     /** The answer, the failure or the timeout, whichever comes first. */
     const finish = (answer: TranscribeAnswer) =>
       guard(() => {
         if (settled) return;
         settled = true;
         cancelTimeout();
-        if (sending !== current) return; // cancelled meanwhile: its audio was deleted
-        sending = null;
+        if (sending.get(chunk.id) !== current) return; // cancelled meanwhile: its audio was deleted
+        sending.delete(chunk.id);
         if (disposed) return;
         receive(chunk.id, answer, language);
+        drainWindow();
         notify();
         pump();
       });
@@ -414,7 +503,7 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
       abort.abort();
       finish({ kind: "failed" });
     });
-    sending = current;
+    sending.set(chunk.id, current);
     deps
       .transcribe({ audio: wav, language, code, signal: abort.signal })
       .catch((): TranscribeAnswer => ({ kind: "failed" }))
@@ -477,6 +566,7 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
   // ── Following the round ─────────────────────────────────────────────────────
 
   const closeRound = () => {
+    dropWindow();
     endSegment(false);
     closeMic();
     for (const id of [...audio.keys()]) dropAudio(id);
@@ -541,7 +631,7 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
     const wanted = recording && !state.finished;
     const speech = state.speech;
     const start = speech !== null && !speech.pausedByAdmin ? runningStart(log, speech.slotId, cancelled) : null;
-    active = wanted;
+    if (!wanted) active = false;
 
     // A failed microphone is tried again at the next speech, unless access was refused.
     if (wanted && micState === "failed" && micError !== "denied" && start !== null && start !== micFailedAtSpeech) {
@@ -560,9 +650,17 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
       cutter = new ChunkCutter(deps.vad ?? VAD_SETTINGS, floorDb);
     }
 
-    // Off, or the debate has ended: the audio not yet transcribed is deleted at once.
+    // The debate has ended: its final chunk (just cut) still has time; the window
+    // counts from the end in the log, so a reload does not extend it.
+    const end = recording && state.finished ? lastEnd(log, cancelled) : null;
+    if (ending !== null && ending.key !== end?.version) dropWindow();
+    if (end === null) endedKey = null;
+    else if (ending === null && endedKey !== end.version) openWindow(end);
+    active = wanted || (ending !== null && !ending.finalDone);
+
+    // Off, or the debate's end once its window is over: the audio not yet transcribed is deleted.
     if (!wanted) {
-      loseWaiting();
+      if (ending === null) loseWaiting();
       closeMic();
       if (!recording) micError = null;
       if (!recording && micState === "failed") micState = "off";
@@ -621,9 +719,12 @@ export function createTranscripts(round: RoundSource, deps: TranscriptDeps): Tra
       if (disposed) return;
       endSegment(false);
       closeMic();
-      sending?.cancelTimeout();
-      sending?.abort.abort();
-      sending = null;
+      dropWindow();
+      for (const request of sending.values()) {
+        request.cancelTimeout();
+        request.abort.abort();
+      }
+      sending.clear();
       cancelRetry?.();
       cancelQuota?.();
       for (const cancel of lateTimers.values()) cancel();

@@ -801,7 +801,7 @@ An optional feature for feedback sessions. The admin laptop records each speech,
 
 Five rules hold throughout:
 
-- **The recording comes first.** Each chunk of audio is saved on the admin laptop, speech by speech, before it is sent, and recording works offline. Captions, transcripts and summaries are derived from it: they are always secondary and allowed to fail. A failure never stops, slows or changes the round, and while the debate lasts no audio is lost before its text comes back.
+- **The recording comes first.** Each chunk of audio is saved on the admin laptop, speech by speech, before it is sent, and recording works offline. Captions, transcripts and summaries are derived from it: they are always secondary and allowed to fail. A failure never stops, slows or changes the round, and while the debate lasts no audio is deleted before its text comes back; at its end, the final chunk still gets up to 60 s (see Export and deletion).
 - **Off unless the admin turns it on**, for each round, and the room always sees when it is on.
 - **Each speech is transcribed once.** The chunks sent for the captions also make the round’s transcript.
 - **Audio only until its text comes back, text only until the round closes.** After that, only what the admin exports is kept.
@@ -838,7 +838,7 @@ Why: in the spike, fixed 30 s chunks put text on screen a median 18–20 s after
 ### Transcription
 
 - When the laptop is online and has the club’s access code, it sends each chunk, oldest first, to the app’s own transcription endpoint (see Club access code). The endpoint runs Workers AI’s `@cf/openai/whisper-large-v3-turbo` with the round’s language: `fr`, `en` or `ar`. **Arabic rounds are debated in Modern Standard Arabic** (no Darija), so Arabic transcription targets MSA.
-- **Every request has a timeout** of 20 s (the spike’s slowest answer took 15 s). A chunk that fails or times out is sent again later, up to three times, then again whenever the connection returns, until the debate ends (see Export and deletion).
+- **Every request has a timeout** of 20 s (the spike’s slowest answer took 15 s). A chunk that fails or times out is sent again later, up to three times, then again whenever the connection returns, until its audio is deleted after the debate ends (see Export and deletion).
 - Chunks are transcribed whether or not the captions are shown, so the transcript is ready when the round ends.
 - The endpoint never stores audio or text and logs neither. Cloudflare lists this model as zero data retention.
 - `no_speech_threshold` is not used: in the spike the model gave every segment a no-speech score of about 0, made-up text included, so the setting changed nothing.
@@ -865,7 +865,7 @@ Whisper sometimes writes text nobody said, mostly over silence or at the end of 
 
 ### The round’s transcript
 
-- The transcript is the chunks’ text joined in order, speech by speech, with the overlap removed and the made-up phrases filtered, each passage labelled with its speaker (or the asker during question time), with the POI markers from the log. A chunk whose text never came back (its audio deleted when the debate ended or when recording was turned off) is marked as a gap, so a reader knows something is missing.
+- The transcript is the chunks’ text joined in order, speech by speech, with the overlap removed and the made-up phrases filtered, each passage labelled with its speaker (or the asker during question time), with the POI markers from the log. A chunk whose text never came back (its audio deleted after the debate ended or when recording was turned off) is marked as a gap, so a reader knows something is missing.
 - It is the same text as the captions: nothing is transcribed twice. In the spike, chunks cut at pauses were as accurate as whole files (word error rate 6.3% against 6.8% in French, 10.9% against 10.3% in MSA).
 - Between speeches and after the round, the Transcript panel shows the whole transcript so far, with Export and Summarize, and the neurons the round has used (each answer reports its own count).
 
@@ -882,7 +882,8 @@ Whisper sometimes writes text nobody said, mostly over silence or at the end of 
 
 - The admin can export the transcript and the summaries, together or apart, as a text file (UTF-8) or as a PDF. The PDF comes from a print layout of the transcript through the browser’s own Save as PDF, so Arabic shaping and right-to-left come from the browser, with the bundled fonts and no PDF library.
 - An export holds the round’s date, motion, teams and speakers, then each speech’s transcript, then the summaries. It never holds audio, the access code, device ids or claim tokens.
-- **Audio is kept only until its text comes back.** Each chunk’s audio is deleted as soon as its transcript arrives. When the debate ends (the last speech ends and the round is finished), all the audio left is deleted at once, even chunks not yet transcribed, and their requests are cancelled; those passages stay marked as gaps in the transcript. If an undo then reopens the last speech, recording resumes, and the deleted passages stay gaps. Audio is never exported.
+- **Audio is kept only until its text comes back.** Each chunk’s audio is deleted as soon as its transcript arrives.
+- **When the debate ends** (the last speech ends and the round is finished), the final chunk (the last one recorded) is cut and sent at once, even while another request is on its way. All the audio left is deleted as soon as the final chunk’s text comes back, or 60 s after the debate ended, whichever comes first. Until then the waiting chunks are still sent. Once the final chunk’s text is back nothing more is sent, but a request already on its way may still finish (if it fails, its audio is deleted then); at the 60 s every request still on its way is cancelled. Every chunk whose audio is deleted before its text came back (for example, while offline) stays marked as a gap in the transcript. If the final chunk’s text is already back when the debate ends, the audio left is deleted at once. The 60 s count from the end in the log, so a reload does not extend them. If an undo reopens the last speech, recording resumes, and passages already deleted stay gaps. Audio is never exported.
 - **The text stays until the round closes.** The transcript and the summaries are deleted with the log (`ROUND_CLOSED`), and by the same 24 h rule as the log. After that, only what the admin exported is kept.
 - While the transcript has changed since its last export, the Close round confirmation says that it will be deleted.
 
@@ -891,7 +892,7 @@ Whisper sometimes writes text nobody said, mostly over silence or at the end of 
 - Transcription and summaries go through the app’s own Worker, at routes such as `/api/transcribe` and `/api/summarize`, separate from the relay. The relay stays as it is (see System architecture): audio, captions and transcripts never go through it and never reach the phones.
 - The Worker answers only requests that carry the club’s access code. The owner sets the code as a Worker secret (`wrangler secret put`), long enough not to be guessed: at least 16 characters. Changing it locks out every laptop until it enters the new code.
 - The admin enters the code once per laptop, in a masked field, so the projected screen never shows it (the setup screen holds nothing private). The laptop keeps it in its own storage, outside any round: it is not round data, so closing a round does not delete it. Like the claim tokens and the admin secret, it never enters the event log or an export.
-- A wrong code gets `401`. The laptop stops sending, says the code was refused, and keeps its chunks until a correct code is entered or the debate ends.
+- A wrong code gets `401`. The laptop stops sending, says the code was refused, and keeps its chunks until a correct code is entered or their audio is deleted after the debate ends (see Export and deletion).
 - The endpoint is not a general AI proxy: it runs only its two fixed models with fixed settings, and checks the language (`fr`, `en` or `ar`) and the size of each chunk (at most 30 s of audio).
 
 ### Free-plan limits and the daily quota
@@ -911,7 +912,7 @@ Whisper sometimes writes text nobody said, mostly over silence or at the end of 
 ### Offline
 
 - Recording and cutting need no network: their code ships with the app and its service worker (see Technology stack, Offline loading). Chunks wait in IndexedDB and are sent in order when the connection returns, and the captions resume with them.
-- The audio waits only while the debate lasts. If the connection is still down when the debate ends, the waiting audio is deleted with the rest (see Export and deletion), and those passages stay gaps.
+- The audio waits only while the debate lasts. If the connection is still down 60 s after the debate ends, the waiting audio is deleted with the rest (see Export and deletion), and those passages stay gaps.
 - After a reload, the laptop finds the waiting chunks and the transcript in IndexedDB, sends what is still waiting, and records again if a speech is running and recording is on.
 
 ### Tests
@@ -1037,7 +1038,8 @@ These run as unit tests in `apps/web`, not as reducer tests: recording and trans
 - [ ] One switch, Record and transcribe, turns recording and transcription on and off together: while it is off, the microphone is not used and nothing is sent; while it is on, every chunk recorded is sent for transcription.
 - [ ] Without the club’s access code on the laptop, Record and transcribe is disabled, with its reason.
 - [ ] A chunk’s audio is deleted as soon as its transcript arrives.
-- [ ] When the debate ends (the last speech ends and the round is finished), all the audio left is deleted at once, even chunks not yet transcribed, and their passages are marked as gaps in the transcript.
+- [ ] When the debate ends (the last speech ends and the round is finished), the final chunk is cut and sent at once, and as soon as its text comes back all the audio left is deleted, even chunks not yet transcribed, except a request already on its way, which may still finish; the deleted passages are marked as gaps in the transcript.
+- [ ] If the final chunk’s text has not come back 60 s after the debate ends, all the audio left is deleted then, the final chunk’s included, and their passages are marked as gaps in the transcript.
 - [ ] The transcript stays after the debate ends, until the round closes; closing the round deletes it with the log.
 - [ ] A highlight that appears word for word in the transcript, ignoring case, punctuation and Arabic short vowels, is kept.
 - [ ] A highlight that does not appear word for word in the transcript is dropped, even when only one word differs.

@@ -5,7 +5,7 @@ import { SLOT_IDS } from "@debate-timer/core";
 import type { Command } from "@debate-timer/core";
 import { describe, expect, it } from "vitest";
 import { defaultForm, recordingSwitch } from "../src/admin/setupModel.ts";
-import { createTranscripts, TIMEOUT_MS } from "../src/transcripts/controller.ts";
+import { createTranscripts, END_GRACE_MS, TIMEOUT_MS } from "../src/transcripts/controller.ts";
 import type {
   MicrophoneCallbacks,
   StoredChunk,
@@ -170,6 +170,37 @@ function setup(options: { recording?: boolean; code?: string; wakeLock?: boolean
   return { round, clock, mic, endpoint, store, controller, send, wake, retry: () => retry(), snapshot: () => controller.getSnapshot() };
 }
 
+/** The same laptop after a reload: a new controller on the same storage. */
+function reload(t: ReturnType<typeof setup>) {
+  t.controller.dispose();
+  return createTranscripts(t.round, {
+    now: () => t.clock.now,
+    setTimer: t.clock.setTimer,
+    openMicrophone: t.mic.open,
+    transcribe: t.endpoint.transcribe,
+    store: t.store,
+    accessCode: () => "a-club-code-of-16-chars",
+    onRetrySignal: () => () => undefined,
+    wakeLock: { supported: true, hold: async () => true, release: () => undefined },
+  });
+}
+
+/** Runs every speech but the last, and starts the last. */
+async function lastSpeech(t: ReturnType<typeof setup>) {
+  await t.controller.ready;
+  for (const slotId of SLOT_IDS.slice(0, -1)) {
+    await t.send({ type: "START_SPEECH", slotId });
+    await t.send({ type: "END_SPEECH", slotId });
+  }
+  await t.send({ type: "START_SPEECH", slotId: "prop-reply" });
+  return t;
+}
+
+/** One chunk cut and sent, and 3 s of speech not cut yet. */
+const CHUNK_AND_MORE = join(ONE_CHUNK, voice(3));
+
+const gapsOf = (t: ReturnType<typeof setup>) => buildTranscript(t.round.log, t.round.config, t.snapshot().chunks).items.filter((i) => i.kind === "gap");
+
 /** Starts the first speech and waits for the microphone. */
 async function speaking(t: ReturnType<typeof setup>) {
   await t.controller.ready;
@@ -243,29 +274,54 @@ describe("Acceptance tests: Transcripts", () => {
     expect(t.store.chunks.get(chunk!.id)?.status).toBe("done");
   });
 
-  it("When the debate ends (the last speech ends and the round is finished), all the audio left is deleted at once, even chunks not yet transcribed, and their passages are marked as gaps in the transcript.", async () => {
-    const t = setup();
-    await t.controller.ready;
-    for (const slotId of SLOT_IDS.slice(0, -1)) {
-      await t.send({ type: "START_SPEECH", slotId });
-      await t.send({ type: "END_SPEECH", slotId });
-    }
-    await t.send({ type: "START_SPEECH", slotId: "prop-reply" });
-    t.mic.hear(join(ONE_CHUNK, voice(3))); // one chunk sent, and 3 s not cut yet
+  it("When the debate ends (the last speech ends and the round is finished), the final chunk is cut and sent at once, and as soon as its text comes back all the audio left is deleted, even chunks not yet transcribed, except a request already on its way, which may still finish; the deleted passages are marked as gaps in the transcript.", async () => {
+    const t = await lastSpeech(setup());
+    t.mic.hear(CHUNK_AND_MORE);
     await settle();
+    // The first chunk fails once and waits to be sent again.
     expect(t.endpoint.requests).toHaveLength(1);
-    expect(t.store.audio.size).toBe(1);
+    t.endpoint.requests[0]!.answer({ kind: "failed" });
+    await settle();
 
     await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
     expect(t.round.authority.state.finished).toBe(true);
-    expect(t.store.audio.size).toBe(0);
-    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["lost", "lost"]);
-    // The request on its way is cancelled, and nothing more is sent.
-    expect(t.endpoint.requests[0]!.request.signal.aborted).toBe(true);
-    expect(t.endpoint.requests).toHaveLength(1);
+    // The 3 s left are cut into the final chunk, sent at once; the microphone stops.
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["waiting", "waiting"]);
+    expect(t.endpoint.requests).toHaveLength(2);
+    expect(t.store.audio.size).toBe(2);
     expect(t.mic.callbacks).toBeNull();
-    const gaps = buildTranscript(t.round.log, t.round.config, t.snapshot().chunks).items.filter((i) => i.kind === "gap");
-    expect(gaps).toEqual([expect.objectContaining({ reason: "lost" }), expect.objectContaining({ reason: "lost" })]);
+
+    t.endpoint.requests[1]!.answer(ok(" Merci"));
+    await settle();
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["lost", "done"]);
+    expect(t.store.audio.size).toBe(0);
+    expect(gapsOf(t)).toEqual([expect.objectContaining({ reason: "lost" })]);
+    // Nothing more is sent.
+    await pass(t.clock, 2 * END_GRACE_MS, 5_000);
+    expect(t.endpoint.requests).toHaveLength(2);
+  });
+
+  it("If the final chunk's text has not come back 60 s after the debate ends, all the audio left is deleted then, the final chunk's included, and their passages are marked as gaps in the transcript.", async () => {
+    // The endpoint never answers: every request times out and is sent again.
+    const t = await lastSpeech(setup());
+    t.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    expect(t.endpoint.requests).toHaveLength(2);
+
+    await pass(t.clock, END_GRACE_MS - 1_000);
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["waiting", "waiting"]);
+    expect(t.store.audio.size).toBe(2);
+    const sent = t.endpoint.requests.length;
+    expect(sent).toBeGreaterThan(2);
+
+    await pass(t.clock, 1_000);
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["lost", "lost"]);
+    expect(t.store.audio.size).toBe(0);
+    expect(t.endpoint.requests.every((r) => r.request.signal.aborted)).toBe(true);
+    expect(gapsOf(t)).toEqual([expect.objectContaining({ reason: "lost" }), expect.objectContaining({ reason: "lost" })]);
+    await pass(t.clock, 10 * 60_000, 30_000);
+    expect(t.endpoint.requests).toHaveLength(sent);
   });
 
   it("The transcript stays after the debate ends, until the round closes; closing the round deletes it with the log.", async () => {
@@ -351,17 +407,7 @@ describe("recording", () => {
     const t = await speaking(setup());
     t.mic.hear(ONE_CHUNK);
     await settle();
-    t.controller.dispose();
-    const reloaded = createTranscripts(t.round, {
-      now: () => t.clock.now,
-      setTimer: t.clock.setTimer,
-      openMicrophone: t.mic.open,
-      transcribe: t.endpoint.transcribe,
-      store: t.store,
-      accessCode: () => "a-club-code-of-16-chars",
-      onRetrySignal: () => () => undefined,
-      wakeLock: { supported: true, hold: async () => true, release: () => undefined },
-    });
+    const reloaded = reload(t);
     t.endpoint.auto = ok(" Bonsoir");
     await reloaded.ready;
     await settle();
@@ -436,5 +482,114 @@ describe("sending", () => {
     await settle();
     await settle();
     expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["done", "done"]);
+  });
+});
+
+describe("the debate's end", () => {
+  it("the final chunk is sent even while another request is on its way, and that request may still finish", async () => {
+    const t = await lastSpeech(setup());
+    t.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    expect(t.endpoint.requests).toHaveLength(2);
+
+    t.endpoint.requests[1]!.answer(ok(" Merci"));
+    await settle();
+    expect(t.endpoint.requests[0]!.request.signal.aborted).toBe(false);
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["waiting", "done"]);
+
+    t.endpoint.requests[0]!.answer(ok(" Bonsoir"));
+    await settle();
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["done", "done"]);
+    expect(t.store.audio.size).toBe(0);
+  });
+
+  it("once the final chunk's text is back, a request on its way that fails is not sent again", async () => {
+    const t = await lastSpeech(setup());
+    t.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    t.endpoint.requests[1]!.answer(ok(" Merci"));
+    await settle();
+    t.endpoint.requests[0]!.answer({ kind: "failed" });
+    await settle();
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["lost", "done"]);
+    expect(t.store.audio.size).toBe(0);
+    await pass(t.clock, 2 * END_GRACE_MS, 5_000);
+    expect(t.endpoint.requests).toHaveLength(2);
+  });
+
+  it("when the final chunk's text is already back, the audio left is deleted at once", async () => {
+    const t = await lastSpeech(setup());
+    t.mic.hear(TWO_CHUNKS);
+    await settle();
+    // The first fails and waits; the second is sent meanwhile and comes back.
+    t.endpoint.requests[0]!.answer({ kind: "failed" });
+    await settle();
+    expect(t.endpoint.requests).toHaveLength(2);
+    t.endpoint.requests[1]!.answer(ok(" Merci"));
+    await settle();
+
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    // Nothing was left to cut: the final chunk is the second, already transcribed.
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["lost", "done"]);
+    expect(t.store.audio.size).toBe(0);
+    expect(t.endpoint.requests).toHaveLength(2);
+  });
+
+  it("a reload during the 60 s does not extend them, and one after them deletes the audio left at once", async () => {
+    const t = await lastSpeech(setup());
+    t.endpoint.auto = { kind: "offline" };
+    t.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    await pass(t.clock, END_GRACE_MS / 2);
+    expect(t.store.audio.size).toBe(2);
+
+    const reloaded = reload(t);
+    await reloaded.ready;
+    await settle();
+    expect(reloaded.getSnapshot().chunks.map((c) => c.status)).toEqual(["waiting", "waiting"]);
+    await pass(t.clock, END_GRACE_MS / 2 - 1_000);
+    expect(t.store.audio.size).toBe(2);
+    await pass(t.clock, 1_000);
+    expect(reloaded.getSnapshot().chunks.map((c) => c.status)).toEqual(["lost", "lost"]);
+    expect(t.store.audio.size).toBe(0);
+
+    // Reloaded after the 60 s, with audio still stored (the laptop was off): deleted at once.
+    const u = await lastSpeech(setup());
+    u.endpoint.auto = { kind: "offline" };
+    u.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await u.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    u.controller.dispose();
+    u.clock.advance(2 * END_GRACE_MS);
+    expect(u.store.audio.size).toBe(2);
+    const late = reload(u);
+    await late.ready;
+    await settle();
+    expect(late.getSnapshot().chunks.map((c) => c.status)).toEqual(["lost", "lost"]);
+    expect(u.store.audio.size).toBe(0);
+  });
+
+  it("an undo that reopens the last speech keeps the audio waiting, and recording resumes", async () => {
+    const t = await lastSpeech(setup());
+    t.endpoint.auto = { kind: "offline" };
+    t.mic.hear(CHUNK_AND_MORE);
+    await settle();
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    await t.send({ type: "UNDO" });
+    expect(t.round.authority.state.finished).toBe(false);
+    await pass(t.clock, 2 * END_GRACE_MS, 5_000);
+    expect(t.snapshot().chunks.map((c) => c.status)).toEqual(["waiting", "waiting"]);
+    expect(t.store.audio.size).toBe(2);
+    expect(t.snapshot().capturing).toBe(true);
+
+    // It ends again: a new 60 s from the new end.
+    await t.send({ type: "END_SPEECH", slotId: "prop-reply" });
+    await pass(t.clock, END_GRACE_MS - 1_000);
+    expect(t.store.audio.size).toBe(2);
+    await pass(t.clock, 1_000);
+    expect(t.store.audio.size).toBe(0);
   });
 });
